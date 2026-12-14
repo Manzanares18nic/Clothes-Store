@@ -5,6 +5,8 @@ from app.db.models.configuracion import Configuracion, ConfiguracionHistorial
 from app.db.models.evento_publico import EventoPublico
 from app.db.models.faq import Faq
 from app.db.models.prenda import Prenda
+from app.db.models.recuperacion_password import RecuperacionPassword
+from app.db.models.sesion import Sesion
 from app.db.models.venta import Venta
 
 __all__ = [
@@ -16,5 +18,7 @@ __all__ = [
     "EventoPublico",
     "Faq",
     "Prenda",
+    "RecuperacionPassword",
+    "Sesion",
     "Venta",
 ]
