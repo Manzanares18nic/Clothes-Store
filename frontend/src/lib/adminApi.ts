@@ -182,3 +182,265 @@ export function actualizarCliente(
 export function borrarCliente(id: string): Promise<void> {
   return pedirJson<void>(`/admin/clientes/${id}`, { method: "DELETE" });
 }
+
+export interface VentaAdmin {
+  id: string;
+  prenda_id: string;
+  prenda_codigo: string;
+  prenda_nombre: string;
+  prenda_talla: string;
+  apartado_id: string | null;
+  cliente_nombre: string | null;
+  monto: number;
+  fecha_hora: string;
+  anulada: boolean;
+  anulada_motivo: string | null;
+}
+
+export interface NuevaVenta {
+  prenda_id: string;
+  apartado_id?: string | null;
+}
+
+export interface TotalesPeriodo {
+  total: number;
+  ventas: number;
+  ticket_promedio: number;
+}
+
+export interface PuntoSerie {
+  etiqueta: string;
+  desde: string;
+  hasta: string;
+  total: number;
+  ventas: number;
+}
+
+export interface ComparativaPeriodo {
+  etiqueta: string;
+  total_actual: number;
+  total_anterior: number;
+  ventas_actual: number;
+  ventas_anterior: number;
+  variacion_porcentaje: number | null;
+}
+
+export interface TotalCategoria {
+  categoria: string;
+  total: number;
+  ventas: number;
+}
+
+export interface TotalSexo {
+  sexo: string;
+  total: number;
+  ventas: number;
+}
+
+export interface PrendaVendida {
+  prenda_id: string;
+  codigo: string;
+  nombre: string;
+  ventas: number;
+  total: number;
+}
+
+export interface PrendaSinVenta {
+  prenda_id: string;
+  codigo: string;
+  nombre: string;
+  estado: string;
+  precio: number;
+  ultima_venta: string | null;
+  dias_sin_venta: number | null;
+}
+
+export type VistaDashboard = "dia" | "semana" | "mes";
+
+export interface DashboardVentas {
+  desde: string;
+  hasta: string;
+  vista: VistaDashboard;
+  hoy: TotalesPeriodo;
+  semana: TotalesPeriodo;
+  mes: TotalesPeriodo;
+  rango: TotalesPeriodo;
+  comparativas: ComparativaPeriodo[];
+  serie: PuntoSerie[];
+  categorias: TotalCategoria[];
+  sexos: TotalSexo[];
+  top_prendas: PrendaVendida[];
+  sin_venta_60_dias: PrendaSinVenta[];
+  interes_whatsapp: number;
+  advertencia: string;
+}
+
+export interface DiaCalendario {
+  fecha: string;
+  total: number;
+  ventas: number;
+}
+
+export interface CalendarioMes {
+  anio: number;
+  mes: number;
+  total: number;
+  ventas: number;
+  dias: DiaCalendario[];
+}
+
+export interface DiaHorario {
+  abre: string;
+  cierra: string;
+}
+
+export interface ConfiguracionAdmin {
+  apartado_horas: number;
+  horario: Record<string, DiaHorario>;
+  anticipo_requerido_general: boolean;
+  texto_politica_devoluciones: string;
+  telefono_whatsapp: string;
+  direccion: string;
+}
+
+export interface HistorialConfiguracion {
+  id: string;
+  clave: string;
+  valor_anterior: unknown;
+  valor_nuevo: unknown;
+  cambiado_en: string;
+}
+
+export interface FaqAdmin {
+  id: string;
+  pregunta: string;
+  respuesta: string;
+  orden: number;
+  activa: boolean;
+}
+
+export interface NuevaFaq {
+  pregunta: string;
+  respuesta: string;
+  orden?: number;
+  activa: boolean;
+}
+
+export interface CambiosFaq {
+  pregunta?: string;
+  respuesta?: string;
+  orden?: number;
+  activa?: boolean;
+}
+
+export interface FiltroVentas {
+  desde?: string;
+  hasta?: string;
+  incluirAnuladas?: boolean;
+}
+
+function consultaVentas(filtro: FiltroVentas): string {
+  const parametros = new URLSearchParams();
+  if (filtro.desde) parametros.set("desde", filtro.desde);
+  if (filtro.hasta) parametros.set("hasta", filtro.hasta);
+  if (filtro.incluirAnuladas === false) {
+    parametros.set("incluir_anuladas", "false");
+  }
+  const texto = parametros.toString();
+  return texto ? `?${texto}` : "";
+}
+
+export function listarVentas(filtro: FiltroVentas = {}): Promise<VentaAdmin[]> {
+  return pedirJson<VentaAdmin[]>(`/admin/ventas${consultaVentas(filtro)}`);
+}
+
+export function registrarVenta(datos: NuevaVenta): Promise<VentaAdmin> {
+  return pedirJson<VentaAdmin>("/admin/ventas", {
+    method: "POST",
+    body: JSON.stringify(datos),
+  });
+}
+
+export function anularVenta(
+  id: string,
+  motivo: string
+): Promise<VentaAdmin> {
+  return pedirJson<VentaAdmin>(`/admin/ventas/${id}/anular`, {
+    method: "POST",
+    body: JSON.stringify({ motivo }),
+  });
+}
+
+export interface FiltroDashboard {
+  desde?: string;
+  hasta?: string;
+  vista?: VistaDashboard;
+}
+
+export function obtenerDashboard(
+  filtro: FiltroDashboard = {}
+): Promise<DashboardVentas> {
+  const parametros = new URLSearchParams();
+  if (filtro.desde) parametros.set("desde", filtro.desde);
+  if (filtro.hasta) parametros.set("hasta", filtro.hasta);
+  if (filtro.vista) parametros.set("vista", filtro.vista);
+  const texto = parametros.toString();
+  return pedirJson<DashboardVentas>(
+    `/admin/dashboard${texto ? `?${texto}` : ""}`
+  );
+}
+
+export function obtenerCalendario(
+  anio: number,
+  mes: number
+): Promise<CalendarioMes> {
+  return pedirJson<CalendarioMes>(
+    `/admin/dashboard/calendario?anio=${anio}&mes=${mes}`
+  );
+}
+
+export function obtenerConfiguracion(): Promise<ConfiguracionAdmin> {
+  return pedirJson<ConfiguracionAdmin>("/admin/configuracion");
+}
+
+export function guardarConfiguracion(
+  datos: ConfiguracionAdmin
+): Promise<ConfiguracionAdmin> {
+  return pedirJson<ConfiguracionAdmin>("/admin/configuracion", {
+    method: "PUT",
+    body: JSON.stringify(datos),
+  });
+}
+
+export function obtenerHistorialConfiguracion(): Promise<
+  HistorialConfiguracion[]
+> {
+  return pedirJson<HistorialConfiguracion[]>(
+    "/admin/configuracion/historial"
+  );
+}
+
+export function listarFaqs(): Promise<FaqAdmin[]> {
+  return pedirJson<FaqAdmin[]>("/admin/faq");
+}
+
+export function crearFaq(datos: NuevaFaq): Promise<FaqAdmin> {
+  return pedirJson<FaqAdmin>("/admin/faq", {
+    method: "POST",
+    body: JSON.stringify(datos),
+  });
+}
+
+export function actualizarFaq(
+  id: string,
+  cambios: CambiosFaq
+): Promise<FaqAdmin> {
+  return pedirJson<FaqAdmin>(`/admin/faq/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(cambios),
+  });
+}
+
+export function borrarFaq(id: string): Promise<void> {
+  return pedirJson<void>(`/admin/faq/${id}`, { method: "DELETE" });
+}

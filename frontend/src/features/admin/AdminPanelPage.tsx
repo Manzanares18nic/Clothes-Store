@@ -19,6 +19,7 @@ import {
   listarApartados,
   marcarAnticipo,
   obtenerSesion,
+  registrarVenta,
 } from "../../lib/adminApi";
 import {
   etiquetaEstado,
@@ -28,9 +29,20 @@ import {
 import { ErrorHttp, mensajeDeError } from "../../lib/http";
 import { normalizarTexto } from "../../lib/texto";
 import { etiquetaCategoria, etiquetaSexo } from "../catalogo/constantes";
+import { CalendarioPanel } from "./CalendarioPanel";
+import { ConfiguracionPanel } from "./ConfiguracionPanel";
+import { DashboardPanel } from "./DashboardPanel";
+import { VentasPanel } from "./VentasPanel";
 import estilos from "./panel.module.css";
 
-type Vista = "prendas" | "apartados" | "clientes";
+type Vista =
+  | "prendas"
+  | "apartados"
+  | "clientes"
+  | "ventas"
+  | "dashboard"
+  | "calendario"
+  | "configuracion";
 
 interface FormApartado {
   nombre: string;
@@ -50,6 +62,10 @@ const SECCIONES: Array<{ id: Vista; etiqueta: string }> = [
   { id: "prendas", etiqueta: "Prendas" },
   { id: "apartados", etiqueta: "Apartados" },
   { id: "clientes", etiqueta: "Clientes" },
+  { id: "ventas", etiqueta: "Ventas" },
+  { id: "dashboard", etiqueta: "Dashboard" },
+  { id: "calendario", etiqueta: "Calendario" },
+  { id: "configuracion", etiqueta: "Configuración" },
 ];
 
 function claseBadge(estado: string): string {
@@ -207,6 +223,44 @@ export function AdminPanelPage() {
     void ejecutarAccion(
       () => marcarAnticipo(apartado.id),
       `Anticipo marcado en ${apartado.prenda_codigo}.`
+    );
+  }
+
+  function vender(prenda: PrendaAdmin) {
+    const texto =
+      prenda.estado === "apartada"
+        ? `¿Registrar la venta de ${prenda.codigo} y cerrar su apartado?`
+        : `¿Registrar la venta de ${prenda.codigo} por C$ ${prenda.precio.toLocaleString(
+            "es-NI"
+          )}?`;
+    if (!window.confirm(texto)) return;
+
+    void ejecutarAccion(
+      () =>
+        registrarVenta({
+          prenda_id: prenda.id,
+          apartado_id: prenda.apartado?.id ?? null,
+        }),
+      `Venta registrada para ${prenda.codigo}.`
+    );
+  }
+
+  function venderApartado(apartado: ApartadoAdmin) {
+    if (
+      !window.confirm(
+        `¿Registrar la venta de ${apartado.prenda_codigo} a ${apartado.nombre_cliente}?`
+      )
+    ) {
+      return;
+    }
+
+    void ejecutarAccion(
+      () =>
+        registrarVenta({
+          prenda_id: apartado.prenda_id,
+          apartado_id: apartado.id,
+        }),
+      `Venta registrada para ${apartado.prenda_codigo}.`
     );
   }
 
@@ -534,22 +588,42 @@ export function AdminPanelPage() {
 
                   <div className={estilos.acciones}>
                     {prenda.estado === "disponible" && (
-                      <button
-                        type="button"
-                        className={estilos.boton}
-                        onClick={() => abrirFormulario(prenda)}
-                      >
-                        Apartar
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className={estilos.boton}
+                          onClick={() => abrirFormulario(prenda)}
+                        >
+                          Apartar
+                        </button>
+                        <button
+                          type="button"
+                          className={estilos.botonSecundario}
+                          disabled={guardando}
+                          onClick={() => vender(prenda)}
+                        >
+                          Vender
+                        </button>
+                      </>
                     )}
                     {prenda.estado === "apartada" && (
-                      <button
-                        type="button"
-                        className={estilos.botonSecundario}
-                        onClick={() => setVista("apartados")}
-                      >
-                        Ver apartados
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className={estilos.boton}
+                          disabled={guardando}
+                          onClick={() => vender(prenda)}
+                        >
+                          Registrar venta
+                        </button>
+                        <button
+                          type="button"
+                          className={estilos.botonSecundario}
+                          onClick={() => setVista("apartados")}
+                        >
+                          Ver apartados
+                        </button>
+                      </>
                     )}
                   </div>
                 </li>
@@ -623,6 +697,14 @@ export function AdminPanelPage() {
                   </dl>
 
                   <div className={estilos.acciones}>
+                    <button
+                      type="button"
+                      className={estilos.boton}
+                      disabled={guardando}
+                      onClick={() => venderApartado(apartado)}
+                    >
+                      Registrar venta
+                    </button>
                     <button
                       type="button"
                       className={estilos.botonSecundario}
@@ -820,6 +902,11 @@ export function AdminPanelPage() {
             )}
           </section>
         )}
+
+        {vista === "ventas" && <VentasPanel />}
+        {vista === "dashboard" && <DashboardPanel />}
+        {vista === "calendario" && <CalendarioPanel />}
+        {vista === "configuracion" && <ConfiguracionPanel />}
       </main>
     </div>
   );

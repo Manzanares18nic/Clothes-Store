@@ -7,6 +7,7 @@ import type {
   ApartadoAdmin,
   ClienteHistorial,
   PrendaAdmin,
+  VentaAdmin,
 } from "../../lib/adminApi";
 import { ErrorHttp } from "../../lib/http";
 import { AdminPanelPage } from "./AdminPanelPage";
@@ -23,6 +24,7 @@ vi.mock("../../lib/adminApi", () => ({
   buscarCliente: vi.fn(),
   actualizarCliente: vi.fn(),
   borrarCliente: vi.fn(),
+  registrarVenta: vi.fn(),
 }));
 
 const PRENDAS: PrendaAdmin[] = [
@@ -78,6 +80,20 @@ const APARTADO: ApartadoAdmin = {
   cerrado_en: null,
 };
 
+const VENTA: VentaAdmin = {
+  id: "00000000-0000-4000-8000-000000000060",
+  prenda_id: PRENDAS[0].id,
+  prenda_codigo: "CVH-1001",
+  prenda_nombre: "Camisa azul",
+  prenda_talla: "M",
+  apartado_id: null,
+  cliente_nombre: null,
+  monto: 450,
+  fecha_hora: "2026-12-14T20:00:00Z",
+  anulada: false,
+  anulada_motivo: null,
+};
+
 const CLIENTE: ClienteHistorial = {
   id: "00000000-0000-4000-8000-000000000040",
   telefono: "88880008",
@@ -126,6 +142,7 @@ describe("panel administrativo", () => {
     vi.mocked(adminApi.cerrarSesion).mockResolvedValue({
       mensaje: "Sesión cerrada.",
     });
+    vi.mocked(adminApi.registrarVenta).mockResolvedValue(VENTA);
   });
 
   it("busca prendas por código y por nombre sin distinguir tildes", async () => {
@@ -176,6 +193,25 @@ describe("panel administrativo", () => {
     expect(
       await screen.findByText(/Apartado creado para Juana Pérez/)
     ).toBeInTheDocument();
+  });
+
+  it("registra una venta desde una prenda disponible", async () => {
+    const confirmar = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderizarPanel();
+
+    await screen.findByText("Camisa azul");
+    fireEvent.click(screen.getByRole("button", { name: "Vender" }));
+
+    await waitFor(() =>
+      expect(adminApi.registrarVenta).toHaveBeenCalledWith({
+        prenda_id: PRENDAS[0].id,
+        apartado_id: null,
+      })
+    );
+    expect(
+      await screen.findByText(/Venta registrada para CVH-1001/)
+    ).toBeInTheDocument();
+    confirmar.mockRestore();
   });
 
   it("muestra la alerta de anticipo en el historial del cliente", async () => {

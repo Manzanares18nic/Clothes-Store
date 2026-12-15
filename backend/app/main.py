@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.api import admin, auth, publico
+from app.api import admin, auth, configuracion, publico, ventas
 from app.config import settings
 from app.limite import limiter
 
@@ -25,6 +25,8 @@ def create_app() -> FastAPI:
 
     app.include_router(auth.router)
     app.include_router(admin.router)
+    app.include_router(ventas.router)
+    app.include_router(configuracion.router)
     app.include_router(publico.router)
 
     @app.get("/api/health", tags=["sistema"])
