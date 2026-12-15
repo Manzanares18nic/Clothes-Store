@@ -6,6 +6,33 @@
 
 ---
 
+## Estado de avance del desarrollo
+
+**Actualizado:** 2026-12-14  
+**Fase actual:** Fase 5 completada en la rama `feat/admin-apartados-clientes`.
+
+| Fase | Rama | Contenido | Estado |
+|---|---|---|---|
+| 0 | `docs/revision-inicial` | Auditoría inicial, `DECISIONS.md` y plan de fases | Completada y empujada |
+| 1 | `chore/repo-estructura` | `.gitignore`, `.env.example`, Docker Compose y esqueletos | Completada y empujada |
+| 2 | `feat/db-migraciones` | Modelos SQLAlchemy, migración Alembic y datos semilla | Completada y empujada |
+| 3 | `feat/auth-admin` | Login, sesiones, recuperación por Gmail, límites y CLI | Completada y empujada |
+| 4 | `feat/catalogo-publico` | API pública, vencimiento transaccional, catálogo y FAQ | Completada y empujada |
+| 5 | `feat/admin-apartados-clientes` | Horarios, apartados con bloqueo, clientes, retención y panel | Completada; se empuja al cerrar la fase |
+| 6 | `feat/ventas-dashboard-config` | Ventas, anulaciones, dashboard, calendario y configuración editable | Pendiente |
+| 7 | `docs/readme-deploy` | README completo, pruebas manuales y etiqueta `v0.1.0` | Pendiente |
+
+### Qué quedó funcionando en la Fase 5
+
+- **Horarios:** `servicios/horarios.py` calcula el cierre del día siguiente en `America/Managua` y lo usa como tope del apartado y de sus extensiones.
+- **Apartados:** creación, extensión, anticipo y cierre como `cancelada`/`no_llego`; la prenda se bloquea con `SELECT ... FOR UPDATE` y se libera al vencer o cerrarse.
+- **Clientes:** historial por teléfono con conteos de recogidos, vencidos y no llegados; alerta desde dos incumplimientos; marca manual de `requiere_anticipo`; notas internas; borrado manual.
+- **Retención:** los teléfonos con último apartado de más de 12 meses se eliminan al atender una ruta administrativa; las ventas se conservan con `apartado_id` en nulo.
+- **Panel:** login, recuperación y restablecimiento de contraseña; buscador de prendas por código o nombre; creación y gestión de apartados; ficha de cliente; navegación inferior en celular y lateral en computadora.
+- **Pruebas:** 64 pruebas de backend contra PostgreSQL real, 18 pruebas de frontend y `npm run build` correcto.
+
+---
+
 ## Inventario encontrado en el repositorio
 
 Al iniciar la revisión existían los siguientes archivos y estructuras:
