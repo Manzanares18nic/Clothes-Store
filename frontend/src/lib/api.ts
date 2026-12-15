@@ -1,3 +1,5 @@
+import { API_BASE, pedirJson } from "./http";
+
 export type EstadoPrenda = "disponible" | "apartada";
 
 export interface PrendaPublica {
@@ -41,27 +43,9 @@ export interface EventoPublico {
   origen?: OrigenEvento;
 }
 
-const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? "/api").replace(
-  /\/$/,
-  ""
-);
-
-async function pedirJson<T>(ruta: string): Promise<T> {
-  const respuesta = await fetch(`${API_BASE}${ruta}`, {
-    headers: { Accept: "application/json" },
-  });
-
-  if (!respuesta.ok) {
-    throw new Error(`No se pudo cargar la información (${respuesta.status}).`);
-  }
-
-  return (await respuesta.json()) as T;
-}
-
 export function obtenerPrendas(): Promise<PrendaPublica[]> {
   return pedirJson<PrendaPublica[]>("/publico/prendas");
 }
-
 export function obtenerFaq(): Promise<FaqPublica[]> {
   return pedirJson<FaqPublica[]>("/publico/faq");
 }
