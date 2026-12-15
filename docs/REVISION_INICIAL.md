@@ -8,8 +8,8 @@
 
 ## Estado de avance del desarrollo
 
-**Actualizado:** 2026-12-14  
-**Fase actual:** Fase 5 completada en la rama `feat/admin-apartados-clientes`.
+**Actualizado:** 2026-12-15
+**Fase actual:** Fase 7 completada; pendientes solo despliegue externo y prueba manual en producción.
 
 | Fase | Rama | Contenido | Estado |
 |---|---|---|---|
@@ -19,8 +19,8 @@
 | 3 | `feat/auth-admin` | Login, sesiones, recuperación por Gmail, límites y CLI | Completada y empujada |
 | 4 | `feat/catalogo-publico` | API pública, vencimiento transaccional, catálogo y FAQ | Completada y empujada |
 | 5 | `feat/admin-apartados-clientes` | Horarios, apartados con bloqueo, clientes, retención y panel | Completada y empujada |
-| 6 | `feat/ventas-dashboard-config` | Ventas, anulaciones, dashboard, calendario y configuración editable | Pendiente |
-| 7 | `docs/readme-deploy` | README completo, pruebas manuales y etiqueta `v0.1.0` | Pendiente |
+| 6 | `feat/ventas-dashboard-config` | Ventas, anulaciones, dashboard, calendario y configuración editable | Completada |
+| 7 | `docs/readme-deploy` | README completo, pruebas manuales y etiqueta `v0.1.0` | Completada |
 
 ### Qué quedó funcionando en la Fase 5
 
