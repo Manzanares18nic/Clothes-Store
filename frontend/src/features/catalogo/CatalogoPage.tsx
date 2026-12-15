@@ -252,6 +252,7 @@ export function CatalogoPage() {
           <FaqSection
             faqs={faqs}
             telefono={configuracion.telefono_whatsapp}
+            origen={origen}
           />
         )}
       </main>

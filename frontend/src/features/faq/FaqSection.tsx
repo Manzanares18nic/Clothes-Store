@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { FaqPublica } from "../../lib/api";
+import type { FaqPublica, OrigenEvento } from "../../lib/api";
 import { registrarEvento } from "../../lib/api";
 import { construirEnlaceWhatsApp } from "../../lib/whatsapp";
 import estilos from "./faq.module.css";
@@ -8,16 +8,17 @@ import estilos from "./faq.module.css";
 interface Props {
   faqs: FaqPublica[];
   telefono: string;
+  origen: OrigenEvento;
 }
 
-export function FaqSection({ faqs, telefono }: Props) {
+export function FaqSection({ faqs, telefono, origen }: Props) {
   const [abierta, setAbierta] = useState<string | null>(null);
 
   function alternar(faq: FaqPublica) {
     const seAbre = abierta !== faq.id;
     setAbierta(seAbre ? faq.id : null);
     if (seAbre) {
-      void registrarEvento({ tipo: "faq_abierta" });
+      void registrarEvento({ tipo: "faq_abierta", origen });
     }
   }
 

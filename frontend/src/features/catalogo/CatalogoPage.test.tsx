@@ -171,7 +171,10 @@ describe("catálogo público", () => {
     expect(
       screen.getByText("Escribinos por WhatsApp y te lo apartamos por 4 horas.")
     ).toBeInTheDocument();
-    expect(api.registrarEvento).toHaveBeenCalledWith({ tipo: "faq_abierta" });
+    expect(api.registrarEvento).toHaveBeenCalledWith({
+      tipo: "faq_abierta",
+      origen: "directo",
+    });
   });
 
   it("muestra un error y permite reintentar", async () => {
