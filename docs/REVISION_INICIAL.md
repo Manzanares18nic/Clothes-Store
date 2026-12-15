@@ -18,7 +18,7 @@
 | 2 | `feat/db-migraciones` | Modelos SQLAlchemy, migración Alembic y datos semilla | Completada y empujada |
 | 3 | `feat/auth-admin` | Login, sesiones, recuperación por Gmail, límites y CLI | Completada y empujada |
 | 4 | `feat/catalogo-publico` | API pública, vencimiento transaccional, catálogo y FAQ | Completada y empujada |
-| 5 | `feat/admin-apartados-clientes` | Horarios, apartados con bloqueo, clientes, retención y panel | Completada; se empuja al cerrar la fase |
+| 5 | `feat/admin-apartados-clientes` | Horarios, apartados con bloqueo, clientes, retención y panel | Completada y empujada |
 | 6 | `feat/ventas-dashboard-config` | Ventas, anulaciones, dashboard, calendario y configuración editable | Pendiente |
 | 7 | `docs/readme-deploy` | README completo, pruebas manuales y etiqueta `v0.1.0` | Pendiente |
 
