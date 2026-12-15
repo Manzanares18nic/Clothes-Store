@@ -1,10 +1,7 @@
+import { CatalogoPage } from "./features/catalogo/CatalogoPage";
+
 export function App() {
-  return (
-    <main>
-      <h1>Pulpería Ciber Villa Holanda</h1>
-      <p>Catálogo de ropa en preparación.</p>
-    </main>
-  );
+  return <CatalogoPage />;
 }
 
 export default App;
