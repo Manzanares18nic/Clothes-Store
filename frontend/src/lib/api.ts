@@ -72,12 +72,16 @@ export function obtenerConfiguracion(): Promise<ConfiguracionPublica> {
 
 export async function registrarEvento(evento: EventoPublico): Promise<void> {
   try {
-    await fetch(`${API_BASE}/publico/eventos`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(evento),
-      keepalive: true,
-    });
+    const { origen = "directo", ...datos } = evento;
+    await fetch(
+      `${API_BASE}/publico/eventos?src=${encodeURIComponent(origen)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(datos),
+        keepalive: true,
+      }
+    );
   } catch {
     // Un evento no debe interrumpir la navegación ni el uso del catálogo.
   }
