@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class PrendaPublica(BaseModel):
@@ -42,7 +42,7 @@ class ConfiguracionPublica(BaseModel):
     direccion: str
     horario: dict[str, dict[str, str]]
     texto_politica_devoluciones: str
-    apartado_horas: int
+    apartado_horas: int = Field(gt=0, le=168)
 
 
 class EventoPublicoCreate(BaseModel):

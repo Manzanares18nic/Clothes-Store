@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import hashlib
-import logging
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.db.defaults import DEFAULT_CONFIG
 from app.db.models.evento_publico import EventoPublico
 from app.db.models.faq import Faq
 from app.db.models.prenda import Prenda
@@ -26,9 +23,7 @@ from app.schemas.publico import (
 )
 from app.servicios.apartados import ejecutar_vencimientos
 from app.servicios.busqueda import columna_normalizada, patron_busqueda
-from app.servicios.configuracion import obtener_configuracion
-
-logger = logging.getLogger(__name__)
+from app.servicios.configuracion import obtener_reglas_negocio
 
 router = APIRouter(
     prefix="/api/publico",
@@ -195,13 +190,7 @@ def configuracion_publica(
     db: Session = Depends(get_db),
 ) -> ConfiguracionPublica:
     """Datos de negocio necesarios para el catálogo, sin información sensible."""
-    valores = obtener_configuracion(db)
-    try:
-        return ConfiguracionPublica.model_validate(valores)
-    except ValidationError:
-        # Una configuración inválida nunca debe tumbar el catálogo público.
-        logger.exception("Configuración pública inválida; se usan los respaldos")
-        return ConfiguracionPublica.model_validate(DEFAULT_CONFIG)
+    return obtener_reglas_negocio(db).configuracion
 
 
 @router.post("/eventos", status_code=status.HTTP_204_NO_CONTENT)

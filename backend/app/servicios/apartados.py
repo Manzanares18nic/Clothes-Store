@@ -1,4 +1,4 @@
-"""Reglas de apartados: vencimiento dentro de la API, sin tareas programadas."""
+"""Reglas de apartados: creación, extensión, cierre y vencimiento transaccional."""
 
 from __future__ import annotations
 
@@ -7,14 +7,42 @@ from collections.abc import Generator
 from datetime import datetime, timezone
 
 from fastapi import Depends
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.db.models.apartado import Apartado
+from app.db.models.cliente import Cliente
 from app.db.models.prenda import Prenda
 from app.db.session import get_db
+from app.servicios.clientes import obtener_o_crear_cliente
+from app.servicios.horarios import Horario, calcular_extension, calcular_vencimiento
 
 ESTADOS_ACTIVOS = ("pendiente", "confirmada")
+ESTADOS_CIERRE_MANUAL = ("cancelada", "no_llego")
+
+
+class ErrorApartado(Exception):
+    """Error de negocio al operar sobre un apartado."""
+
+
+class PrendaNoEncontrada(ErrorApartado):
+    """La prenda solicitada no existe."""
+
+
+class PrendaNoDisponible(ErrorApartado):
+    """La prenda ya está apartada o vendida."""
+
+
+class ApartadoNoEncontrado(ErrorApartado):
+    """El apartado solicitado no existe."""
+
+
+class ApartadoNoActivo(ErrorApartado):
+    """El apartado ya fue cerrado y no admite cambios."""
+
+
+class LimiteExtension(ErrorApartado):
+    """La extensión alcanzó el cierre máximo permitido."""
 
 
 def ahora() -> datetime:
@@ -59,5 +87,157 @@ def ejecutar_vencimientos(
 ) -> Generator[None, None, None]:
     """Dependencia que vence apartados antes de atender la petición."""
     vencer_apartados(db)
-    yield
-    db.commit()
+    try:
+        yield
+    except Exception:
+        db.rollback()
+        raise
+    else:
+        db.commit()
+
+
+def crear_apartado(
+    db: Session,
+    *,
+    prenda_id: uuid.UUID,
+    telefono: str,
+    nombre: str,
+    origen: str,
+    apartado_horas: int,
+    horario: Horario,
+    anticipo_requerido_general: bool,
+    anticipo_recibido: bool = False,
+) -> Apartado:
+    """Bloquea la prenda y crea el apartado en una sola transacción."""
+    # El bloqueo serializa dos intentos simultáneos sobre la misma prenda.
+    prenda = db.scalar(
+        select(Prenda).where(Prenda.id == prenda_id).with_for_update()
+    )
+    if prenda is None:
+        raise PrendaNoEncontrada("La prenda no existe.")
+
+    if prenda.estado != "disponible":
+        raise PrendaNoDisponible(
+            "La prenda ya está apartada o vendida."
+        )
+
+    apartado_vigente = db.scalar(
+        select(Apartado).where(
+            Apartado.prenda_id == prenda_id,
+            Apartado.estado.in_(ESTADOS_ACTIVOS),
+        )
+    )
+    if apartado_vigente is not None:
+        raise PrendaNoDisponible("La prenda ya tiene un apartado vigente.")
+
+    cliente = obtener_o_crear_cliente(db, telefono=telefono, nombre=nombre)
+    inicio = ahora()
+    vence_en = calcular_vencimiento(inicio, apartado_horas, horario)
+
+    requiere_anticipo = (
+        anticipo_requerido_general or cliente.requiere_anticipo
+    )
+    estado = (
+        "confirmada"
+        if anticipo_recibido or not requiere_anticipo
+        else "pendiente"
+    )
+
+    apartado = Apartado(
+        prenda_id=prenda.id,
+        cliente_id=cliente.id,
+        nombre_cliente=nombre,
+        estado=estado,
+        inicio=inicio,
+        vence_en=vence_en,
+        anticipo_recibido=anticipo_recibido,
+        origen=origen,
+    )
+    prenda.estado = "apartada"
+    db.add(apartado)
+    db.flush()
+    return apartado
+
+
+def _bloquear_apartado(db: Session, apartado_id: uuid.UUID) -> Apartado:
+    apartado = db.scalar(
+        select(Apartado).where(Apartado.id == apartado_id).with_for_update()
+    )
+    if apartado is None:
+        raise ApartadoNoEncontrado("El apartado no existe.")
+    if apartado.estado not in ESTADOS_ACTIVOS:
+        raise ApartadoNoActivo("El apartado ya está cerrado.")
+    return apartado
+
+
+def extender_apartado(
+    db: Session,
+    apartado_id: uuid.UUID,
+    *,
+    apartado_horas: int,
+    horario: Horario,
+) -> Apartado:
+    """Suma otro plazo sin pasar el cierre del día siguiente al inicio original."""
+    apartado = _bloquear_apartado(db, apartado_id)
+    nuevo_vencimiento = calcular_extension(
+        apartado.inicio,
+        apartado.vence_en,
+        apartado_horas,
+        horario,
+    )
+    if nuevo_vencimiento is None:
+        raise LimiteExtension(
+            "El apartado ya alcanzó el cierre del día siguiente al inicio."
+        )
+
+    apartado.vence_en = nuevo_vencimiento
+    apartado.extensiones += 1
+    db.flush()
+    return apartado
+
+
+def marcar_anticipo_recibido(
+    db: Session, apartado_id: uuid.UUID
+) -> Apartado:
+    """Marca el anticipo y confirma un apartado que estaba pendiente."""
+    apartado = _bloquear_apartado(db, apartado_id)
+    apartado.anticipo_recibido = True
+    if apartado.estado == "pendiente":
+        apartado.estado = "confirmada"
+    db.flush()
+    return apartado
+
+
+def cerrar_apartado(
+    db: Session, apartado_id: uuid.UUID, estado: str
+) -> Apartado:
+    """Cierra como cancelado o no llegado y devuelve la prenda al catálogo."""
+    if estado not in ESTADOS_CIERRE_MANUAL:
+        raise ErrorApartado("Estado de cierre no permitido.")
+
+    apartado = _bloquear_apartado(db, apartado_id)
+    apartado.estado = estado
+    apartado.cerrado_en = ahora()
+
+    prenda = db.scalar(
+        select(Prenda).where(Prenda.id == apartado.prenda_id).with_for_update()
+    )
+    if prenda is not None and prenda.estado == "apartada":
+        prenda.estado = "disponible"
+
+    db.flush()
+    return apartado
+
+
+def listar_apartados_activos(
+    db: Session,
+) -> list[tuple[Apartado, Prenda, Cliente]]:
+    """Apartados pendientes o confirmados con su prenda y su cliente."""
+    filas = db.execute(
+        select(Apartado, Prenda, Cliente)
+        .join(Prenda, Prenda.id == Apartado.prenda_id)
+        .join(Cliente, Cliente.id == Apartado.cliente_id)
+        .where(Apartado.estado.in_(ESTADOS_ACTIVOS))
+        .order_by(Apartado.vence_en, Apartado.creado_en)
+    ).all()
+    return [(apartado, prenda, cliente) for apartado, prenda, cliente in filas]
