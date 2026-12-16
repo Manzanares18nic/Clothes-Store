@@ -8,7 +8,9 @@ from app.db import models as _models  # noqa: F401  # registra todos los modelos
 from app.db.base import Base
 
 config = context.config
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# Permite que las pruebas inyecten otra URL; en ejecución normal usa la configuración.
+if not config.get_main_option("sqlalchemy.url"):
+    config.set_main_option("sqlalchemy.url", settings.database_url)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

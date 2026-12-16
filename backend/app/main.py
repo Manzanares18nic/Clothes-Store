@@ -1,12 +1,19 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
 
+from app.api import admin, auth
 from app.config import settings
+from app.limite import limiter
 
 
 def create_app() -> FastAPI:
     """Construye y configura la instancia principal de FastAPI."""
     app = FastAPI(title="Pulpería Ciber Villa Holanda API", version="0.1.0")
+
+    app.state.limiter = limiter
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
     app.add_middleware(
         CORSMiddleware,
@@ -15,6 +22,9 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.include_router(auth.router)
+    app.include_router(admin.router)
 
     @app.get("/api/health", tags=["sistema"])
     def health() -> dict[str, str]:

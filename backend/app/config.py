@@ -14,7 +14,10 @@ class Settings(BaseSettings):
         "postgresql+psycopg://postgres:postgres@localhost:5432/ciber_villa_holanda"
     )
     secret_key: str = "dev-secret-key-no-usar-en-produccion"
+    session_cookie_name: str = "cvh_session"
     session_cookie_secure: bool = False
+    session_days: int = 30
+    recovery_token_minutes: int = 30
     cors_origins: str = "http://localhost:5173"
     timezone: str = "America/Managua"
 
@@ -22,6 +25,7 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_user: str = ""
     smtp_password: str = ""
+    smtp_from: str = ""
     app_base_url: str = "http://localhost:5173"
 
     @property
