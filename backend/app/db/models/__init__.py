@@ -1,0 +1,20 @@
+from app.db.models.administradora import Administradora
+from app.db.models.apartado import Apartado
+from app.db.models.cliente import Cliente
+from app.db.models.configuracion import Configuracion, ConfiguracionHistorial
+from app.db.models.evento_publico import EventoPublico
+from app.db.models.faq import Faq
+from app.db.models.prenda import Prenda
+from app.db.models.venta import Venta
+
+__all__ = [
+    "Administradora",
+    "Apartado",
+    "Cliente",
+    "Configuracion",
+    "ConfiguracionHistorial",
+    "EventoPublico",
+    "Faq",
+    "Prenda",
+    "Venta",
+]
