@@ -1,0 +1,70 @@
+.seccion {
+  padding: var(--space-lg) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.titulo {
+  margin: 0 0 var(--space-md);
+  font-size: 1.4rem;
+}
+
+.lista {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.item + .item {
+  border-top: 1px solid var(--color-border);
+}
+
+.preguntaTitulo {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.pregunta {
+  display: flex;
+  width: 100%;
+  min-height: var(--tap-min);
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pregunta:hover {
+  background: var(--color-bg);
+}
+
+.icono {
+  flex: none;
+  color: var(--color-primary);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.respuesta {
+  padding: 0 var(--space-md) var(--space-md);
+  color: var(--color-muted);
+}
+
+.otraPregunta {
+  margin: var(--space-md) 0 0;
+  color: var(--color-muted);
+}
+
+.otraPregunta a {
+  color: var(--color-primary);
+  font-weight: 700;
+}
