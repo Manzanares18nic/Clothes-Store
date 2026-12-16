@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Index, Integer, LargeBinary, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, LargeBinary, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -15,10 +15,6 @@ class Prenda(Base):
     __table_args__ = (
         CheckConstraint("talla IN ('S', 'M', 'L', 'XL')", name="chk_prendas_talla"),
         CheckConstraint("precio > 0", name="chk_prendas_precio_positivo"),
-        CheckConstraint(
-            "categoria IN ('niños', 'navideña', 'shorts', 'camisas', 'pantalones', 'vestidos', 'gorras', 'zapatos')",
-            name="chk_prendas_categoria",
-        ),
         CheckConstraint(
             "sexo IN ('mujer', 'hombre', 'niño', 'niña', 'unisex')",
             name="chk_prendas_sexo",
@@ -37,7 +33,9 @@ class Prenda(Base):
     nombre: Mapped[str] = mapped_column(String(160), nullable=False)
     talla: Mapped[str] = mapped_column(String(10), nullable=False)
     precio: Mapped[int] = mapped_column(Integer, nullable=False)
-    categoria: Mapped[str] = mapped_column(String(30), nullable=False)
+    categoria: Mapped[str] = mapped_column(
+        String(40), ForeignKey("categorias.nombre", ondelete="RESTRICT"), nullable=False
+    )
     sexo: Mapped[str] = mapped_column(String(20), nullable=False)
     estado: Mapped[str] = mapped_column(
         String(20), nullable=False, server_default="disponible"

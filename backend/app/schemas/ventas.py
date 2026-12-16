@@ -41,6 +41,8 @@ class VentaAdmin(BaseModel):
     apartado_id: UUID | None
     cliente_nombre: str | None
     monto: int
+    monto_total: int
+    anticipo_pendiente: bool
     fecha_hora: datetime
     anulada: bool
     anulada_motivo: str | None
@@ -51,7 +53,6 @@ class TotalesPeriodo(BaseModel):
 
     total: int
     ventas: int
-    ticket_promedio: float
 
 
 class PuntoSerie(BaseModel):
@@ -91,16 +92,6 @@ class TotalSexo(BaseModel):
     ventas: int
 
 
-class PrendaVendida(BaseModel):
-    """Prenda con más ventas dentro del rango consultado."""
-
-    prenda_id: UUID
-    codigo: str
-    nombre: str
-    ventas: int
-    total: int
-
-
 class PrendaSinVenta(BaseModel):
     """Prenda del inventario sin ventas recientes."""
 
@@ -122,12 +113,10 @@ class DashboardVentas(BaseModel):
     hoy: TotalesPeriodo
     semana: TotalesPeriodo
     mes: TotalesPeriodo
-    rango: TotalesPeriodo
     comparativas: list[ComparativaPeriodo]
     serie: list[PuntoSerie]
     categorias: list[TotalCategoria]
     sexos: list[TotalSexo]
-    top_prendas: list[PrendaVendida]
     sin_venta_60_dias: list[PrendaSinVenta]
     interes_whatsapp: int
     advertencia: str

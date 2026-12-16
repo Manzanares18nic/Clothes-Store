@@ -25,6 +25,8 @@ const VENTA: VentaAdmin = {
   apartado_id: null,
   cliente_nombre: null,
   monto: 500,
+  monto_total: 500,
+  anticipo_pendiente: false,
   fecha_hora: "2026-01-05T18:00:00Z",
   anulada: false,
   anulada_motivo: null,

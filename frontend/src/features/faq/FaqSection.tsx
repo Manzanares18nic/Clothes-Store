@@ -2,16 +2,14 @@ import { useState } from "react";
 
 import type { FaqPublica, OrigenEvento } from "../../lib/api";
 import { registrarEvento } from "../../lib/api";
-import { construirEnlaceWhatsApp } from "../../lib/whatsapp";
 import estilos from "./faq.module.css";
 
 interface Props {
   faqs: FaqPublica[];
-  telefono: string;
   origen: OrigenEvento;
 }
 
-export function FaqSection({ faqs, telefono, origen }: Props) {
+export function FaqSection({ faqs, origen }: Props) {
   const [abierta, setAbierta] = useState<string | null>(null);
 
   function alternar(faq: FaqPublica) {
@@ -60,17 +58,6 @@ export function FaqSection({ faqs, telefono, origen }: Props) {
           );
         })}
       </ul>
-
-      <p className={estilos.otraPregunta}>
-        ¿Tenés otra pregunta?{" "}
-        <a
-          href={construirEnlaceWhatsApp(telefono)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Escribinos por WhatsApp
-        </a>
-      </p>
     </section>
   );
 }

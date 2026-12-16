@@ -3,16 +3,6 @@
 from typing import Any
 
 TALLAS_VALIDAS = ("S", "M", "L", "XL")
-CATEGORIAS_VALIDAS = (
-    "niños",
-    "navideña",
-    "shorts",
-    "camisas",
-    "pantalones",
-    "vestidos",
-    "gorras",
-    "zapatos",
-)
 SEXOS_VALIDOS = ("mujer", "hombre", "niño", "niña", "unisex")
 ESTADOS_PRENDA = ("disponible", "apartada", "vendida")
 ESTADOS_APARTADO = (
@@ -78,7 +68,8 @@ DEFAULT_FAQS: list[dict[str, Any]] = [
         "respuesta": (
             "Si te interesa una prenda, escribinos por WhatsApp. Confirmamos que siga "
             "disponible y la apartamos a tu nombre por 4 horas. Si no llegás en ese tiempo, "
-            "la prenda vuelve a estar disponible para otra persona. Algunos clientes pueden "
+            "la prenda vuelve a estar disponible para otra persona. El plazo no pasa la hora "
+            "de cierre del local. Algunos clientes pueden "
             "necesitar dejar un anticipo; si es tu caso, te lo indicamos al confirmar."
         ),
         "activa": True,
@@ -114,7 +105,10 @@ DEFAULT_FAQS: list[dict[str, Any]] = [
         "id": "00000000-0000-4000-8000-000000000007",
         "orden": 7,
         "pregunta": "¿Cómo se paga?",
-        "respuesta": "En efectivo, al recoger la prenda.",
+        "respuesta": (
+            "Se paga en efectivo. Si el apartado requiere anticipo, se abona el 50% "
+            "al confirmarlo y el resto al recoger la prenda."
+        ),
         "activa": True,
     },
     {
@@ -122,7 +116,7 @@ DEFAULT_FAQS: list[dict[str, Any]] = [
         "orden": 8,
         "pregunta": "¿Puedo devolver una prenda?",
         "respuesta": "Solo si tiene un defecto. Revisamos la prenda dentro de 48 horas, sin uso.",
-        "activa": True,
+        "activa": False,
     },
     {
         "id": "00000000-0000-4000-8000-000000000009",

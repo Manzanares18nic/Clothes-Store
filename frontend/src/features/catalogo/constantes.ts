@@ -1,16 +1,5 @@
 export const TALLAS = ["S", "M", "L", "XL"] as const;
 
-export const CATEGORIAS = [
-  "niños",
-  "navideña",
-  "shorts",
-  "camisas",
-  "pantalones",
-  "vestidos",
-  "gorras",
-  "zapatos",
-] as const;
-
 export const SEXOS = ["mujer", "hombre", "niño", "niña", "unisex"] as const;
 
 export const DISPONIBILIDADES = [

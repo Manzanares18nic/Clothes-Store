@@ -24,7 +24,7 @@
 
 ### Qué quedó funcionando en la Fase 5
 
-- **Horarios:** `servicios/horarios.py` calcula el cierre del día siguiente en `America/Managua` y lo usa como tope del apartado y de sus extensiones.
+- **Horarios:** `servicios/horarios.py` limita el vencimiento al cierre del mismo día en `America/Managua`; fuera del horario, el apartado inicia en la próxima apertura.
 - **Apartados:** creación, extensión, anticipo y cierre como `cancelada`/`no_llego`; la prenda se bloquea con `SELECT ... FOR UPDATE` y se libera al vencer o cerrarse.
 - **Clientes:** historial por teléfono con conteos de recogidos, vencidos y no llegados; alerta desde dos incumplimientos; marca manual de `requiere_anticipo`; notas internas; borrado manual.
 - **Retención:** los teléfonos con último apartado de más de 12 meses se eliminan al atender una ruta administrativa; las ventas se conservan con `apartado_id` en nulo.

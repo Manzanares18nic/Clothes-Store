@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "../../lib/api";
@@ -6,6 +12,7 @@ import { CatalogoPage } from "./CatalogoPage";
 
 vi.mock("../../lib/api", () => ({
   obtenerPrendas: vi.fn(),
+  obtenerCategorias: vi.fn(),
   obtenerConfiguracion: vi.fn(),
   obtenerFaq: vi.fn(),
   registrarEvento: vi.fn(),
@@ -18,8 +25,6 @@ const CONFIGURACION: api.ConfiguracionPublica = {
     lunes: { abre: "08:00", cierra: "21:30" },
     domingo: { abre: "10:00", cierra: "21:00" },
   },
-  texto_politica_devoluciones:
-    "Solo si tiene un defecto. Revisamos la prenda dentro de 48 horas, sin uso.",
   apartado_horas: 4,
 };
 
@@ -76,6 +81,11 @@ const FAQS: api.FaqPublica[] = [
 
 function prepararApi() {
   vi.mocked(api.obtenerPrendas).mockResolvedValue(PRENDAS);
+  vi.mocked(api.obtenerCategorias).mockResolvedValue([
+    "camisas",
+    "vestidos",
+    "niños",
+  ]);
   vi.mocked(api.obtenerConfiguracion).mockResolvedValue(CONFIGURACION);
   vi.mocked(api.obtenerFaq).mockResolvedValue(FAQS);
   vi.mocked(api.registrarEvento).mockResolvedValue(undefined);
@@ -92,8 +102,34 @@ describe("catálogo público", () => {
 
     expect(await screen.findByText("Camisa azul")).toBeInTheDocument();
     expect(screen.getByText("Vestido rojo")).toBeInTheDocument();
-    expect(screen.getByText("Apartado temporalmente")).toBeInTheDocument();
+    expect(screen.getByText("Apartado")).toBeInTheDocument();
     expect(screen.queryByText(/vendida/i)).not.toBeInTheDocument();
+
+    const tarjetaApartada = screen.getByText("Vestido rojo").closest("li");
+    if (!tarjetaApartada) throw new Error("No se encontró la tarjeta apartada.");
+    expect(
+      within(tarjetaApartada).queryByRole("link", {
+        name: "Apartar por WhatsApp",
+      })
+    ).not.toBeInTheDocument();
+    expect(
+      within(tarjetaApartada).getByText(
+        "Apartada temporalmente."
+      )
+    ).toBeInTheDocument();
+  });
+
+  it("actualiza las prendas cuando la pestaña vuelve a tener foco", async () => {
+    render(<CatalogoPage />);
+    expect(await screen.findByText("Vestido rojo")).toBeInTheDocument();
+
+    vi.mocked(api.obtenerPrendas).mockResolvedValueOnce([PRENDAS[0]]);
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() =>
+      expect(screen.queryByText("Vestido rojo")).not.toBeInTheDocument()
+    );
+    expect(api.obtenerPrendas).toHaveBeenCalledTimes(2);
   });
 
   it("filtra por talla y por nombre sin distinguir tildes", async () => {
@@ -133,7 +169,7 @@ describe("catálogo público", () => {
     render(<CatalogoPage />);
 
     const enlaces = await screen.findAllByRole("link", {
-      name: "Pedir por WhatsApp",
+      name: "Apartar por WhatsApp",
     });
     const enlace = enlaces[0];
     const href = enlace.getAttribute("href") ?? "";

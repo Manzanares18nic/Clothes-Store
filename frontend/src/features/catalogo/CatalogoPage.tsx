@@ -8,6 +8,7 @@ import type {
 } from "../../lib/api";
 import {
   obtenerConfiguracion,
+  obtenerCategorias,
   obtenerFaq,
   obtenerPrendas,
 } from "../../lib/api";
@@ -15,7 +16,6 @@ import { normalizarTexto } from "../../lib/texto";
 import { FaqSection } from "../faq/FaqSection";
 import { PrendaCard } from "./PrendaCard";
 import {
-  CATEGORIAS,
   DISPONIBILIDADES,
   SEXOS,
   TALLAS,
@@ -41,8 +41,10 @@ export function CatalogoPage() {
   const [configuracion, setConfiguracion] =
     useState<ConfiguracionPublica | null>(null);
   const [faqs, setFaqs] = useState<FaqPublica[]>([]);
+  const [categorias, setCategorias] = useState<string[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const [errorActualizacion, setErrorActualizacion] = useState("");
   const [intento, setIntento] = useState(0);
 
   const [busqueda, setBusqueda] = useState("");
@@ -51,18 +53,29 @@ export function CatalogoPage() {
   const [sexo, setSexo] = useState("");
   const [disponibilidad, setDisponibilidad] =
     useState<Disponibilidad>("todas");
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(
+    () =>
+      typeof window.matchMedia !== "function" ||
+      window.matchMedia("(min-width: 900px)").matches
+  );
 
   useEffect(() => {
     let activo = true;
     setCargando(true);
     setError("");
 
-    Promise.all([obtenerPrendas(), obtenerConfiguracion(), obtenerFaq()])
-      .then(([prendasApi, configuracionApi, faqsApi]) => {
+    Promise.all([
+      obtenerPrendas(),
+      obtenerConfiguracion(),
+      obtenerFaq(),
+      obtenerCategorias(),
+    ])
+      .then(([prendasApi, configuracionApi, faqsApi, categoriasApi]) => {
         if (!activo) return;
         setPrendas(prendasApi);
         setConfiguracion(configuracionApi);
         setFaqs(faqsApi);
+        setCategorias(categoriasApi);
       })
       .catch(() => {
         if (!activo) return;
@@ -78,6 +91,56 @@ export function CatalogoPage() {
       activo = false;
     };
   }, [intento]);
+
+  useEffect(() => {
+    let activo = true;
+    let cargandoPrendas = false;
+
+    async function actualizarPrendas() {
+      if (
+        !activo ||
+        cargandoPrendas ||
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+
+      cargandoPrendas = true;
+      try {
+        const prendasActualizadas = await obtenerPrendas();
+        if (activo) {
+          setPrendas(prendasActualizadas);
+          setErrorActualizacion("");
+        }
+      } catch {
+        if (activo) {
+          setErrorActualizacion(
+            "No pudimos actualizar el catálogo; se volverá a intentar."
+          );
+        }
+      } finally {
+        cargandoPrendas = false;
+      }
+    }
+
+    const intervalo = window.setInterval(() => {
+      void actualizarPrendas();
+    }, 5000);
+    const alCambiarVisibilidad = () => {
+      if (document.visibilityState === "visible") {
+        void actualizarPrendas();
+      }
+    };
+    window.addEventListener("focus", actualizarPrendas);
+    document.addEventListener("visibilitychange", alCambiarVisibilidad);
+
+    return () => {
+      activo = false;
+      window.clearInterval(intervalo);
+      window.removeEventListener("focus", actualizarPrendas);
+      document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+    };
+  }, []);
 
   const origen = useMemo(leerOrigen, []);
 
@@ -140,78 +203,95 @@ export function CatalogoPage() {
             )}
           </div>
 
-          <div className={estilos.filtros}>
-            <label className={estilos.campo}>
-              <span>Buscar por nombre</span>
-              <input
-                type="search"
-                value={busqueda}
-                onChange={(evento) => setBusqueda(evento.target.value)}
-                placeholder="Ej. camisa"
-              />
-            </label>
+          <label className={`${estilos.campo} ${estilos.busqueda}`}>
+            <span>Buscar por nombre</span>
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(evento) => setBusqueda(evento.target.value)}
+              placeholder="Ej. camisa"
+            />
+          </label>
 
-            <label className={estilos.campo}>
-              <span>Talla</span>
-              <select
-                value={talla}
-                onChange={(evento) => setTalla(evento.target.value)}
-              >
-                <option value="">Todas las tallas</option>
-                {TALLAS.map((valor) => (
-                  <option key={valor} value={valor}>
-                    {valor}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <details
+            className={estilos.filtrosPlegables}
+            open={filtrosAbiertos}
+            onToggle={(evento) =>
+              setFiltrosAbiertos(evento.currentTarget.open)
+            }
+          >
+            <summary>
+              Filtros de talla, categoría, público y disponibilidad
+            </summary>
+            <div className={estilos.filtros}>
+              <label className={estilos.campo}>
+                <span>Talla</span>
+                <select
+                  value={talla}
+                  onChange={(evento) => setTalla(evento.target.value)}
+                >
+                  <option value="">Todas las tallas</option>
+                  {TALLAS.map((valor) => (
+                    <option key={valor} value={valor}>
+                      {valor}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <label className={estilos.campo}>
-              <span>Categoría</span>
-              <select
-                value={categoria}
-                onChange={(evento) => setCategoria(evento.target.value)}
-              >
-                <option value="">Todas las categorías</option>
-                {CATEGORIAS.map((valor) => (
-                  <option key={valor} value={valor}>
-                    {etiquetaCategoria(valor)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <label className={estilos.campo}>
+                <span>Categoría</span>
+                <select
+                  value={categoria}
+                  onChange={(evento) => setCategoria(evento.target.value)}
+                >
+                  <option value="">Todas las categorías</option>
+                  {categorias.map((valor) => (
+                    <option key={valor} value={valor}>
+                      {etiquetaCategoria(valor)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <label className={estilos.campo}>
-              <span>Para</span>
-              <select
-                value={sexo}
-                onChange={(evento) => setSexo(evento.target.value)}
-              >
-                <option value="">Todos</option>
-                {SEXOS.map((valor) => (
-                  <option key={valor} value={valor}>
-                    {etiquetaSexo(valor)}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <label className={estilos.campo}>
+                <span>Para</span>
+                <select
+                  value={sexo}
+                  onChange={(evento) => setSexo(evento.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {SEXOS.map((valor) => (
+                    <option key={valor} value={valor}>
+                      {etiquetaSexo(valor)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-            <label className={estilos.campo}>
-              <span>Disponibilidad</span>
-              <select
-                value={disponibilidad}
-                onChange={(evento) =>
-                  setDisponibilidad(evento.target.value as Disponibilidad)
-                }
-              >
-                {DISPONIBILIDADES.map((opcion) => (
-                  <option key={opcion.valor} value={opcion.valor}>
-                    {opcion.etiqueta}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+              <label className={estilos.campo}>
+                <span>Disponibilidad</span>
+                <select
+                  value={disponibilidad}
+                  onChange={(evento) =>
+                    setDisponibilidad(evento.target.value as Disponibilidad)
+                  }
+                >
+                  {DISPONIBILIDADES.map((opcion) => (
+                    <option key={opcion.valor} value={opcion.valor}>
+                      {opcion.etiqueta}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </details>
+
+          {errorActualizacion && (
+            <p className={estilos.avisoActualizacion} role="status">
+              {errorActualizacion}
+            </p>
+          )}
 
           {cargando && <p className={estilos.aviso}>Cargando catálogo…</p>}
 
@@ -251,7 +331,6 @@ export function CatalogoPage() {
         {!cargando && !error && configuracion && (
           <FaqSection
             faqs={faqs}
-            telefono={configuracion.telefono_whatsapp}
             origen={origen}
           />
         )}
@@ -260,9 +339,6 @@ export function CatalogoPage() {
       {configuracion && (
         <footer className={estilos.pie}>
           <p>{configuracion.direccion}</p>
-          <p className={estilos.politica}>
-            {configuracion.texto_politica_devoluciones}
-          </p>
         </footer>
       )}
     </div>

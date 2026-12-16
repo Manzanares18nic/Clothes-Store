@@ -213,6 +213,7 @@ def test_faq_publica_solo_activas_con_respuesta_y_ordenadas(
     datos = respuesta.json()
     preguntas = [item["pregunta"] for item in datos]
     assert "Pregunta inactiva" not in preguntas
+    assert not any("devolv" in pregunta.casefold() for pregunta in preguntas)
     assert "Pregunta vacía" not in preguntas
     assert "Pregunta final" in preguntas
     assert all(item["respuesta"].strip() for item in datos)
@@ -239,6 +240,17 @@ def test_configuracion_publica_lee_valores_editables(
     assert datos["telefono_whatsapp"] == "50586352230"
     assert datos["horario"]["domingo"] == {"abre": "10:00", "cierra": "21:00"}
     assert "anticipo_requerido_general" not in datos
+    assert "texto_politica_devoluciones" not in datos
+
+
+def test_catalogo_categorias_provee_las_categorias_configuradas(
+    client: TestClient, db: Session
+) -> None:
+    crear_prenda(db, categoria="camisas")
+    categorias = client.get("/api/publico/categorias")
+
+    assert categorias.status_code == 200
+    assert "camisas" in categorias.json()
 
 
 def test_foto_se_sirve_con_cache_y_etag(client: TestClient, db: Session) -> None:

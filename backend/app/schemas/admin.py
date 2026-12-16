@@ -11,6 +11,15 @@ from pydantic import BaseModel, Field, field_validator
 from app.servicios.clientes import normalizar_telefono
 
 
+def _nombre_sin_numeros(valor: str) -> str:
+    limpio = valor.strip()
+    if not limpio:
+        raise ValueError("El nombre no puede estar vacío.")
+    if any(caracter.isdigit() for caracter in limpio):
+        raise ValueError("El nombre no puede contener números.")
+    return limpio
+
+
 class ApartadoActivoResumen(BaseModel):
     """Datos mínimos del apartado vigente que se muestran junto a la prenda."""
 
@@ -38,6 +47,90 @@ class PrendaAdmin(BaseModel):
     apartado: ApartadoActivoResumen | None = None
 
 
+class PrendaCreate(BaseModel):
+    """Datos de una prenda nueva enviados desde el panel."""
+
+    nombre: str = Field(min_length=1, max_length=160)
+    talla: Literal["S", "M", "L", "XL"]
+    precio: int = Field(gt=0, le=1_000_000)
+    categoria: str = Field(min_length=1, max_length=40)
+    sexo: Literal["mujer", "hombre", "niño", "niña", "unisex"]
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, valor: str) -> str:
+        return _nombre_sin_numeros(valor)
+
+    @field_validator("categoria")
+    @classmethod
+    def _categoria_limpia(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("La categoría no puede estar vacía.")
+        return limpio
+
+
+class PrendaUpdate(BaseModel):
+    """Campos editables de una prenda existente."""
+
+    nombre: str = Field(min_length=1, max_length=160)
+    talla: Literal["S", "M", "L", "XL"]
+    precio: int = Field(gt=0, le=1_000_000)
+    categoria: str = Field(min_length=1, max_length=40)
+    sexo: Literal["mujer", "hombre", "niño", "niña", "unisex"]
+
+    @field_validator("nombre", "categoria")
+    @classmethod
+    def _texto_limpio(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("Este campo no puede estar vacío.")
+        return limpio
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_sin_digitos(cls, valor: str) -> str:
+        return _nombre_sin_numeros(valor)
+
+
+class CategoriaCreate(BaseModel):
+    nombre: str = Field(min_length=1, max_length=40)
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, valor: str) -> str:
+        limpio = valor.strip()
+        if not limpio:
+            raise ValueError("La categoría no puede estar vacía.")
+        return limpio
+
+
+class CategoriaAdmin(BaseModel):
+    nombre: str
+
+
+class ClienteLista(BaseModel):
+    id: UUID
+    telefono: str
+    nombre_ultimo: str
+    requiere_anticipo: bool
+
+
+class ClienteCreate(BaseModel):
+    telefono: str = Field(min_length=8, max_length=8, pattern=r"^[0-9]{8}$")
+    nombre: str = Field(min_length=1, max_length=120)
+
+    @field_validator("telefono")
+    @classmethod
+    def _telefono_valido(cls, valor: str) -> str:
+        return normalizar_telefono(valor)
+
+    @field_validator("nombre")
+    @classmethod
+    def _nombre_limpio(cls, valor: str) -> str:
+        return _nombre_sin_numeros(valor)
+
+
 class ApartadoAdmin(BaseModel):
     """Apartado con los datos que necesita la administradora."""
 
@@ -62,7 +155,7 @@ class ApartadoCreate(BaseModel):
     """Datos que ingresa la administradora después de confirmar por WhatsApp."""
 
     prenda_id: UUID
-    telefono: str = Field(min_length=8, max_length=20)
+    telefono: str = Field(min_length=8, max_length=8, pattern=r"^[0-9]{8}$")
     nombre: str = Field(min_length=1, max_length=120)
     origen: Literal["wa", "qr", "directo", "desconocido"] = "wa"
     anticipo_recibido: bool = False
@@ -75,10 +168,7 @@ class ApartadoCreate(BaseModel):
     @field_validator("nombre")
     @classmethod
     def _nombre_limpio(cls, valor: str) -> str:
-        limpio = valor.strip()
-        if not limpio:
-            raise ValueError("El nombre no puede estar vacío.")
-        return limpio
+        return _nombre_sin_numeros(valor)
 
 
 class CerrarApartado(BaseModel):

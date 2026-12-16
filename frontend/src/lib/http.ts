@@ -42,7 +42,9 @@ export async function pedirJson<T>(
 ): Promise<T> {
   const cabeceras = new Headers(opciones.headers);
   cabeceras.set("Accept", "application/json");
-  if (opciones.body && !cabeceras.has("Content-Type")) {
+  const cuerpoMultipart =
+    typeof FormData !== "undefined" && opciones.body instanceof FormData;
+  if (opciones.body && !cuerpoMultipart && !cabeceras.has("Content-Type")) {
     cabeceras.set("Content-Type", "application/json");
   }
 

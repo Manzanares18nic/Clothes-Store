@@ -31,6 +31,27 @@ export interface PrendaAdmin {
   apartado: ApartadoActivoResumen | null;
 }
 
+export interface NuevaPrenda {
+  nombre: string;
+  talla: string;
+  precio: number;
+  categoria: string;
+  sexo: string;
+  foto: File;
+}
+
+export interface ClienteLista {
+  id: string;
+  telefono: string;
+  nombre_ultimo: string;
+  requiere_anticipo: boolean;
+}
+
+export interface NuevoCliente {
+  telefono: string;
+  nombre: string;
+}
+
 export type OrigenApartado = "wa" | "qr" | "directo" | "desconocido";
 
 export interface ApartadoAdmin {
@@ -130,6 +151,65 @@ export function buscarPrendas(q = ""): Promise<PrendaAdmin[]> {
   return pedirJson<PrendaAdmin[]>(`/admin/prendas${consulta}`);
 }
 
+export function crearPrenda(datos: NuevaPrenda): Promise<PrendaAdmin> {
+  const formulario = new FormData();
+  formulario.set("nombre", datos.nombre);
+  formulario.set("talla", datos.talla);
+  formulario.set("precio", String(datos.precio));
+  formulario.set("categoria", datos.categoria);
+  formulario.set("sexo", datos.sexo);
+  formulario.set("foto", datos.foto);
+
+  return pedirJson<PrendaAdmin>("/admin/prendas", {
+    method: "POST",
+    body: formulario,
+  });
+}
+
+export function editarPrenda(
+  id: string,
+  datos: Omit<NuevaPrenda, "foto"> & {
+    foto?: File;
+    quitar_foto: boolean;
+  }
+): Promise<PrendaAdmin> {
+  const formulario = new FormData();
+  formulario.set("nombre", datos.nombre);
+  formulario.set("talla", datos.talla);
+  formulario.set("precio", String(datos.precio));
+  formulario.set("categoria", datos.categoria);
+  formulario.set("sexo", datos.sexo);
+  formulario.set("quitar_foto", String(datos.quitar_foto));
+  if (datos.foto) formulario.set("foto", datos.foto);
+  return pedirJson<PrendaAdmin>(`/admin/prendas/${id}`, {
+    method: "PUT",
+    body: formulario,
+  });
+}
+
+export function eliminarPrenda(id: string): Promise<void> {
+  return pedirJson<void>(`/admin/prendas/${id}`, { method: "DELETE" });
+}
+
+export function listarCategorias(): Promise<string[]> {
+  return pedirJson<{ nombre: string }[]>("/admin/categorias").then((datos) =>
+    datos.map((categoria) => categoria.nombre)
+  );
+}
+
+export function crearCategoria(nombre: string): Promise<{ nombre: string }> {
+  return pedirJson<{ nombre: string }>("/admin/categorias", {
+    method: "POST",
+    body: JSON.stringify({ nombre }),
+  });
+}
+
+export function eliminarCategoria(nombre: string): Promise<void> {
+  return pedirJson<void>(`/admin/categorias/${encodeURIComponent(nombre)}`, {
+    method: "DELETE",
+  });
+}
+
 export function listarApartados(): Promise<ApartadoAdmin[]> {
   return pedirJson<ApartadoAdmin[]>("/admin/apartados");
 }
@@ -169,6 +249,18 @@ export function buscarCliente(telefono: string): Promise<ClienteHistorial> {
   );
 }
 
+export function listarClientes(q = ""): Promise<ClienteLista[]> {
+  const consulta = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+  return pedirJson<ClienteLista[]>(`/admin/clientes${consulta}`);
+}
+
+export function crearCliente(datos: NuevoCliente): Promise<ClienteLista> {
+  return pedirJson<ClienteLista>("/admin/clientes", {
+    method: "POST",
+    body: JSON.stringify(datos),
+  });
+}
+
 export function actualizarCliente(
   id: string,
   cambios: CambiosCliente
@@ -192,6 +284,8 @@ export interface VentaAdmin {
   apartado_id: string | null;
   cliente_nombre: string | null;
   monto: number;
+  monto_total: number;
+  anticipo_pendiente: boolean;
   fecha_hora: string;
   anulada: boolean;
   anulada_motivo: string | null;
@@ -205,7 +299,6 @@ export interface NuevaVenta {
 export interface TotalesPeriodo {
   total: number;
   ventas: number;
-  ticket_promedio: number;
 }
 
 export interface PuntoSerie {
@@ -237,14 +330,6 @@ export interface TotalSexo {
   ventas: number;
 }
 
-export interface PrendaVendida {
-  prenda_id: string;
-  codigo: string;
-  nombre: string;
-  ventas: number;
-  total: number;
-}
-
 export interface PrendaSinVenta {
   prenda_id: string;
   codigo: string;
@@ -264,12 +349,10 @@ export interface DashboardVentas {
   hoy: TotalesPeriodo;
   semana: TotalesPeriodo;
   mes: TotalesPeriodo;
-  rango: TotalesPeriodo;
   comparativas: ComparativaPeriodo[];
   serie: PuntoSerie[];
   categorias: TotalCategoria[];
   sexos: TotalSexo[];
-  top_prendas: PrendaVendida[];
   sin_venta_60_dias: PrendaSinVenta[];
   interes_whatsapp: number;
   advertencia: string;

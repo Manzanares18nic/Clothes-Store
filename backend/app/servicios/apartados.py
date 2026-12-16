@@ -13,9 +13,15 @@ from sqlalchemy.orm import Session
 from app.db.models.apartado import Apartado
 from app.db.models.cliente import Cliente
 from app.db.models.prenda import Prenda
+from app.db.models.venta import Venta
 from app.db.session import get_db
 from app.servicios.clientes import obtener_o_crear_cliente
-from app.servicios.horarios import Horario, calcular_extension, calcular_vencimiento
+from app.servicios.horarios import (
+    Horario,
+    calcular_extension,
+    calcular_vencimiento,
+    proximo_inicio_apartado,
+)
 
 ESTADOS_ACTIVOS = ("pendiente", "confirmada")
 ESTADOS_CIERRE_MANUAL = ("cancelada", "no_llego")
@@ -131,7 +137,7 @@ def crear_apartado(
         raise PrendaNoDisponible("La prenda ya tiene un apartado vigente.")
 
     cliente = obtener_o_crear_cliente(db, telefono=telefono, nombre=nombre)
-    inicio = ahora()
+    inicio = proximo_inicio_apartado(ahora(), horario)
     vence_en = calcular_vencimiento(inicio, apartado_horas, horario)
 
     requiere_anticipo = (
@@ -156,6 +162,17 @@ def crear_apartado(
     prenda.estado = "apartada"
     db.add(apartado)
     db.flush()
+    if anticipo_recibido:
+        db.add(
+            Venta(
+                prenda_id=prenda.id,
+                apartado_id=apartado.id,
+                monto=(prenda.precio + 1) // 2,
+                monto_total=prenda.precio,
+                fecha_hora=ahora(),
+            )
+        )
+        db.flush()
     return apartado
 
 
@@ -177,7 +194,7 @@ def extender_apartado(
     apartado_horas: int,
     horario: Horario,
 ) -> Apartado:
-    """Suma otro plazo sin pasar el cierre del día siguiente al inicio original."""
+    """Suma otro plazo sin pasar el cierre del día de inicio."""
     apartado = _bloquear_apartado(db, apartado_id)
     nuevo_vencimiento = calcular_extension(
         apartado.inicio,
@@ -187,7 +204,7 @@ def extender_apartado(
     )
     if nuevo_vencimiento is None:
         raise LimiteExtension(
-            "El apartado ya alcanzó el cierre del día siguiente al inicio."
+            "El apartado ya alcanzó el cierre del día de inicio."
         )
 
     apartado.vence_en = nuevo_vencimiento
@@ -200,7 +217,36 @@ def marcar_anticipo_recibido(
     db: Session, apartado_id: uuid.UUID
 ) -> Apartado:
     """Marca el anticipo y confirma un apartado que estaba pendiente."""
+    prenda_id = db.scalar(
+        select(Apartado.prenda_id).where(Apartado.id == apartado_id)
+    )
+    if prenda_id is None:
+        raise ApartadoNoEncontrado("El apartado no existe.")
+    prenda = db.scalar(
+        select(Prenda).where(Prenda.id == prenda_id).with_for_update()
+    )
+    if prenda is None:
+        raise PrendaNoEncontrada("La prenda no existe.")
     apartado = _bloquear_apartado(db, apartado_id)
+    existe_anticipo = db.scalar(
+        select(Venta.id)
+        .where(
+            Venta.apartado_id == apartado.id,
+            Venta.anulada.is_(False),
+            Venta.monto < Venta.monto_total,
+        )
+        .limit(1)
+    )
+    if existe_anticipo is None:
+        db.add(
+            Venta(
+                prenda_id=prenda.id,
+                apartado_id=apartado.id,
+                monto=(prenda.precio + 1) // 2,
+                monto_total=prenda.precio,
+                fecha_hora=ahora(),
+            )
+        )
     apartado.anticipo_recibido = True
     if apartado.estado == "pendiente":
         apartado.estado = "confirmada"
@@ -215,14 +261,22 @@ def cerrar_apartado(
     if estado not in ESTADOS_CIERRE_MANUAL:
         raise ErrorApartado("Estado de cierre no permitido.")
 
+    prenda_id = db.scalar(
+        select(Apartado.prenda_id).where(Apartado.id == apartado_id)
+    )
+    if prenda_id is None:
+        raise ApartadoNoEncontrado("El apartado no existe.")
+    prenda = db.scalar(
+        select(Prenda).where(Prenda.id == prenda_id).with_for_update()
+    )
+    if prenda is None:
+        raise PrendaNoEncontrada("La prenda no existe.")
+
     apartado = _bloquear_apartado(db, apartado_id)
     apartado.estado = estado
     apartado.cerrado_en = ahora()
 
-    prenda = db.scalar(
-        select(Prenda).where(Prenda.id == apartado.prenda_id).with_for_update()
-    )
-    if prenda is not None and prenda.estado == "apartada":
+    if prenda.estado == "apartada":
         prenda.estado = "disponible"
 
     db.flush()

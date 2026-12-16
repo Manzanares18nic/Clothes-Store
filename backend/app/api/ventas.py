@@ -57,6 +57,8 @@ def _venta_admin(
         apartado_id=venta.apartado_id,
         cliente_nombre=apartado.nombre_cliente if apartado else None,
         monto=venta.monto,
+        monto_total=venta.monto_total,
+        anticipo_pendiente=venta.monto < venta.monto_total,
         fecha_hora=venta.fecha_hora,
         anulada=venta.anulada,
         anulada_motivo=venta.anulada_motivo,

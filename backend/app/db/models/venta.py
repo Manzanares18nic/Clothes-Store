@@ -9,11 +9,15 @@ from app.db.base import Base
 
 
 class Venta(Base):
-    """Venta registrada al entregar una prenda; se conserva aunque se anule o purgue el cliente."""
+    """Ingreso de una venta; un anticipo comparte fila con su compra completa."""
 
     __tablename__ = "ventas"
     __table_args__ = (
         CheckConstraint("monto > 0", name="chk_ventas_monto_positivo"),
+        CheckConstraint(
+            "monto_total >= monto AND monto_total > 0",
+            name="chk_ventas_monto_total",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -30,6 +34,7 @@ class Venta(Base):
         nullable=True,
     )
     monto: Mapped[int] = mapped_column(Integer, nullable=False)
+    monto_total: Mapped[int] = mapped_column(Integer, nullable=False)
     fecha_hora: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

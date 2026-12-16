@@ -78,6 +78,7 @@ def test_configuracion_guarda_cambios_y_audita_solo_los_distintos(
     assert publica.status_code == 200
     assert publica.json()["apartado_horas"] == 6
     assert publica.json()["direccion"] == "Frente al parque central, Villa Holanda"
+    assert "texto_politica_devoluciones" not in publica.json()
 
     db.expire_all()
     assert (

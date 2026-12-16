@@ -2,17 +2,31 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import hashlib
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import and_, or_, select
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.db.models.administradora import Administradora
 from app.db.models.apartado import Apartado
+from app.db.models.categoria import Categoria
 from app.db.models.cliente import Cliente
 from app.db.models.prenda import Prenda
+from app.db.models.venta import Venta
 from app.db.session import get_db
 from app.dependencias import requiere_admin
 from app.schemas.admin import (
@@ -20,10 +34,16 @@ from app.schemas.admin import (
     ApartadoAdmin,
     ApartadoCreate,
     ApartadoHistorial,
+    CategoriaAdmin,
+    CategoriaCreate,
     CerrarApartado,
+    ClienteCreate,
     ClienteHistorial,
+    ClienteLista,
     ClienteUpdate,
+    PrendaCreate,
     PrendaAdmin,
+    PrendaUpdate,
 )
 from app.servicios.apartados import (
     ESTADOS_ACTIVOS,
@@ -58,11 +78,20 @@ router = APIRouter(
     dependencies=[Depends(requiere_admin), Depends(ejecutar_mantenimiento)],
 )
 
+MAX_FOTO_BYTES = 5 * 1024 * 1024
+FIRMAS_FOTO = {
+    "image/jpeg": lambda contenido: contenido.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda contenido: contenido.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda contenido: (
+        contenido.startswith(b"RIFF") and contenido[8:12] == b"WEBP"
+    ),
+}
+
 
 def _foto(prenda: Prenda) -> str | None:
-    """Misma prioridad que el catálogo: foto en base antes que URL externa."""
+    """Usa una ruta autenticada para que administración vea prendas vendidas."""
     if prenda.foto_data is not None:
-        return f"/api/publico/prendas/{prenda.id}/foto"
+        return f"/api/admin/prendas/{prenda.id}/foto"
     return prenda.foto_url
 
 
@@ -93,6 +122,47 @@ def _prenda_admin(
         foto_url=_foto(prenda),
         apartado=resumen,
     )
+
+
+async def _validar_foto(foto: UploadFile | None) -> tuple[bytes, str] | None:
+    if foto is None:
+        return None
+    mime = foto.content_type or ""
+    validar_firma = FIRMAS_FOTO.get(mime)
+    if validar_firma is None:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="La foto debe ser JPEG, PNG o WebP.",
+        )
+    contenido = await foto.read(MAX_FOTO_BYTES + 1)
+    if len(contenido) > MAX_FOTO_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="La foto supera el límite de 5 MB.",
+        )
+    if not validar_firma(contenido):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="El contenido no coincide con el formato de imagen indicado.",
+        )
+    return contenido, mime
+
+
+def _cargar_prenda_admin(
+    db: Session, prenda_id: UUID
+) -> tuple[Prenda, Apartado | None, Cliente | None] | None:
+    return db.execute(
+        select(Prenda, Apartado, Cliente)
+        .outerjoin(
+            Apartado,
+            and_(
+                Apartado.prenda_id == Prenda.id,
+                Apartado.estado.in_(ESTADOS_ACTIVOS),
+            ),
+        )
+        .outerjoin(Cliente, Cliente.id == Apartado.cliente_id)
+        .where(Prenda.id == prenda_id)
+    ).first()
 
 
 def _apartado_admin(
@@ -225,6 +295,188 @@ def listar_prendas(
     ]
 
 
+@router.get("/prendas/{prenda_id}/foto")
+def obtener_foto_admin(
+    prenda_id: UUID, request: Request, db: Session = Depends(get_db)
+) -> Response:
+    """Sirve imágenes del inventario privado, incluso si la prenda se vendió."""
+    prenda = db.get(Prenda, prenda_id)
+    if prenda is None or not prenda.foto_data:
+        raise HTTPException(status_code=404, detail="Foto no encontrada.")
+
+    etag = f'"{hashlib.sha256(prenda.foto_data).hexdigest()}"'
+    encabezados = {
+        "ETag": etag,
+        "Cache-Control": "private, max-age=3600",
+    }
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=encabezados)
+    return Response(
+        content=prenda.foto_data,
+        media_type=prenda.foto_mime or "application/octet-stream",
+        headers=encabezados,
+    )
+
+
+@router.post(
+    "/prendas",
+    response_model=PrendaAdmin,
+    status_code=status.HTTP_201_CREATED,
+)
+async def crear_prenda(
+    datos: Annotated[PrendaCreate, Form()],
+    foto: UploadFile = File(...),
+    db: Session = Depends(get_db),
+) -> PrendaAdmin:
+    """Agrega una prenda con imagen comprimida en la base de datos."""
+    if db.get(Categoria, datos.categoria) is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Seleccioná una categoría existente.",
+        )
+    imagen = await _validar_foto(foto)
+    assert imagen is not None
+
+    while True:
+        numero = db.scalar(text("SELECT nextval('prendas_codigo_seq')"))
+        if numero is None:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="No se pudo generar el código de la prenda.",
+            )
+        codigo = f"CVH-{numero:04d}"
+        if db.scalar(select(Prenda.id).where(Prenda.codigo == codigo)) is None:
+            break
+
+    prenda = Prenda(
+        codigo=codigo,
+        nombre=datos.nombre,
+        talla=datos.talla,
+        precio=datos.precio,
+        categoria=datos.categoria,
+        sexo=datos.sexo,
+        estado="disponible",
+        foto_data=imagen[0],
+        foto_mime=imagen[1],
+    )
+    db.add(prenda)
+    db.flush()
+    return _prenda_admin(prenda, None, None)
+
+
+@router.put("/prendas/{prenda_id}", response_model=PrendaAdmin)
+async def editar_prenda(
+    prenda_id: UUID,
+    datos: Annotated[PrendaUpdate, Form()],
+    foto: UploadFile | None = File(default=None),
+    quitar_foto: bool = Form(default=False),
+    db: Session = Depends(get_db),
+) -> PrendaAdmin:
+    """Actualiza los datos de una prenda y su foto si se envía otra."""
+    prenda = db.scalar(
+        select(Prenda).where(Prenda.id == prenda_id).with_for_update()
+    )
+    if prenda is None:
+        raise HTTPException(status_code=404, detail="La prenda no existe.")
+    if prenda.estado == "vendida":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede editar una prenda vendida.",
+        )
+    if db.get(Categoria, datos.categoria) is None:
+        raise HTTPException(
+            status_code=422, detail="Seleccioná una categoría existente."
+        )
+
+    for campo, valor in datos.model_dump().items():
+        setattr(prenda, campo, valor)
+    if quitar_foto:
+        prenda.foto_data = None
+        prenda.foto_mime = None
+        prenda.foto_url = None
+    elif foto is not None:
+        imagen = await _validar_foto(foto)
+        assert imagen is not None
+        prenda.foto_data = imagen[0]
+        prenda.foto_mime = imagen[1]
+        prenda.foto_url = None
+
+    db.flush()
+    cargada = _cargar_prenda_admin(db, prenda.id)
+    assert cargada is not None
+    return _prenda_admin(*cargada)
+
+
+@router.delete("/prendas/{prenda_id}", status_code=status.HTTP_204_NO_CONTENT)
+def borrar_prenda(prenda_id: UUID, db: Session = Depends(get_db)) -> Response:
+    """Elimina prendas solo cuando no tienen historia de ventas o apartados."""
+    prenda = db.get(Prenda, prenda_id)
+    if prenda is None:
+        raise HTTPException(status_code=404, detail="La prenda no existe.")
+    tiene_historial = db.scalar(
+        select(Apartado.id).where(Apartado.prenda_id == prenda_id).limit(1)
+    ) or db.scalar(
+        select(Venta.id).where(Venta.prenda_id == prenda_id).limit(1)
+    )
+    if tiene_historial:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede borrar una prenda con ventas o apartados registrados.",
+        )
+    db.delete(prenda)
+    db.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/categorias", response_model=list[CategoriaAdmin])
+def listar_categorias(db: Session = Depends(get_db)) -> list[CategoriaAdmin]:
+    return [
+        CategoriaAdmin(nombre=nombre)
+        for nombre in db.scalars(
+            select(Categoria.nombre).order_by(Categoria.nombre)
+        ).all()
+    ]
+
+
+@router.post(
+    "/categorias",
+    response_model=CategoriaAdmin,
+    status_code=status.HTTP_201_CREATED,
+)
+def crear_categoria(
+    datos: CategoriaCreate, db: Session = Depends(get_db)
+) -> CategoriaAdmin:
+    nombre = datos.nombre.strip()
+    existente = db.get(Categoria, nombre)
+    if existente is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Esa categoría ya existe.",
+        )
+    categoria = Categoria(nombre=nombre)
+    db.add(categoria)
+    db.flush()
+    return CategoriaAdmin(nombre=categoria.nombre)
+
+
+@router.delete("/categorias/{nombre}", status_code=status.HTTP_204_NO_CONTENT)
+def borrar_categoria(nombre: str, db: Session = Depends(get_db)) -> Response:
+    categoria = db.get(Categoria, nombre)
+    if categoria is None:
+        raise HTTPException(status_code=404, detail="La categoría no existe.")
+    usada = db.scalar(
+        select(Prenda.id).where(Prenda.categoria == nombre).limit(1)
+    )
+    if usada is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No se puede borrar una categoría que tiene prendas.",
+        )
+    db.delete(categoria)
+    db.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/apartados", response_model=list[ApartadoAdmin])
 def listar_apartados(db: Session = Depends(get_db)) -> list[ApartadoAdmin]:
     """Apartados pendientes y confirmados, ordenados por vencimiento."""
@@ -330,6 +582,64 @@ def cerrar(
             detail="El apartado no existe.",
         )
     return _apartado_admin(*cargado)
+
+
+@router.get("/clientes", response_model=list[ClienteLista])
+def listar_clientes(
+    q: str | None = Query(default=None, max_length=80),
+    db: Session = Depends(get_db),
+) -> list[ClienteLista]:
+    consulta = select(Cliente)
+    if q and q.strip():
+        patron = patron_busqueda(q)
+        consulta = consulta.where(
+            or_(
+                columna_normalizada(Cliente.nombre_ultimo).like(
+                    patron, escape="\\"
+                ),
+                Cliente.telefono.like(patron),
+            )
+        )
+    clientes = db.scalars(
+        consulta.order_by(Cliente.nombre_ultimo, Cliente.telefono).limit(500)
+    ).all()
+    return [
+        ClienteLista(
+            id=cliente.id,
+            telefono=cliente.telefono,
+            nombre_ultimo=cliente.nombre_ultimo,
+            requiere_anticipo=cliente.requiere_anticipo,
+        )
+        for cliente in clientes
+    ]
+
+
+@router.post(
+    "/clientes",
+    response_model=ClienteLista,
+    status_code=status.HTTP_201_CREATED,
+)
+def crear_cliente(
+    datos: ClienteCreate, db: Session = Depends(get_db)
+) -> ClienteLista:
+    existente = obtener_cliente_por_telefono(db, datos.telefono)
+    if existente is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Ya existe un cliente con ese teléfono.",
+        )
+    cliente = Cliente(
+        telefono=datos.telefono,
+        nombre_ultimo=datos.nombre,
+    )
+    db.add(cliente)
+    db.flush()
+    return ClienteLista(
+        id=cliente.id,
+        telefono=cliente.telefono,
+        nombre_ultimo=cliente.nombre_ultimo,
+        requiere_anticipo=cliente.requiere_anticipo,
+    )
 
 
 @router.get("/clientes/{telefono}", response_model=ClienteHistorial)

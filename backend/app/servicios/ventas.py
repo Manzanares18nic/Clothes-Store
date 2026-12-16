@@ -88,17 +88,35 @@ def registrar_venta(
             .with_for_update()
         )
 
-    venta = Venta(
-        prenda_id=prenda.id,
-        apartado_id=apartado.id if apartado is not None else None,
-        monto=prenda.precio,
-    )
+    venta = None
+    if apartado is not None:
+        venta = db.scalar(
+            select(Venta)
+            .where(
+                Venta.apartado_id == apartado.id,
+                Venta.anulada.is_(False),
+                Venta.monto < Venta.monto_total,
+            )
+            .with_for_update()
+        )
+    if venta is None:
+        venta = Venta(
+            prenda_id=prenda.id,
+            apartado_id=apartado.id if apartado is not None else None,
+            monto=prenda.precio,
+            monto_total=prenda.precio,
+        )
+        db.add(venta)
+    else:
+        venta.monto = prenda.precio
+        venta.monto_total = prenda.precio
+        venta.fecha_hora = ahora()
+
     prenda.estado = "vendida"
     if apartado is not None:
         apartado.estado = "recogida"
         apartado.cerrado_en = ahora()
 
-    db.add(venta)
     db.flush()
     return venta
 
@@ -107,6 +125,21 @@ def anular_venta(
     db: Session, venta_id: uuid.UUID, motivo: str
 ) -> Venta:
     """Anula una venta sin borrarla y devuelve la prenda al catálogo."""
+    referencia = db.execute(
+        select(Venta.prenda_id, Venta.apartado_id).where(Venta.id == venta_id)
+    ).first()
+    if referencia is None:
+        raise VentaNoEncontrada("La venta no existe.")
+
+    prenda = _bloquear_prenda(db, referencia.prenda_id)
+    apartado = None
+    if referencia.apartado_id is not None:
+        apartado = db.scalar(
+            select(Apartado)
+            .where(Apartado.id == referencia.apartado_id)
+            .with_for_update()
+        )
+
     venta = db.scalar(
         select(Venta).where(Venta.id == venta_id).with_for_update()
     )
@@ -115,10 +148,12 @@ def anular_venta(
     if venta.anulada:
         raise VentaYaAnulada("La venta ya está anulada.")
 
+    es_anticipo = venta.monto < venta.monto_total
     venta.anulada = True
     venta.anulada_motivo = motivo.strip()
 
-    prenda = _bloquear_prenda(db, venta.prenda_id)
+    if es_anticipo and apartado is not None:
+        apartado.anticipo_recibido = False
     otra_venta_activa = db.scalar(
         select(Venta.id)
         .where(

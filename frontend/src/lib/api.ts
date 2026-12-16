@@ -30,7 +30,6 @@ export interface ConfiguracionPublica {
   telefono_whatsapp: string;
   direccion: string;
   horario: Record<string, HorarioDia>;
-  texto_politica_devoluciones: string;
   apartado_horas: number;
 }
 
@@ -44,8 +43,15 @@ export interface EventoPublico {
 }
 
 export function obtenerPrendas(): Promise<PrendaPublica[]> {
-  return pedirJson<PrendaPublica[]>("/publico/prendas");
+  return pedirJson<PrendaPublica[]>("/publico/prendas", {
+    cache: "no-store",
+  });
 }
+
+export function obtenerCategorias(): Promise<string[]> {
+  return pedirJson<string[]>("/publico/categorias");
+}
+
 export function obtenerFaq(): Promise<FaqPublica[]> {
   return pedirJson<FaqPublica[]>("/publico/faq");
 }

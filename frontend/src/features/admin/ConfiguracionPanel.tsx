@@ -17,6 +17,7 @@ import {
 } from "../../lib/adminApi";
 import { formatearFechaHora } from "../../lib/fechas";
 import { mensajeDeError } from "../../lib/http";
+import { MensajeTemporal } from "./MensajeTemporal";
 import estilos from "./panel.module.css";
 
 const DIAS = [
@@ -302,9 +303,7 @@ export function ConfiguracionPanel() {
       </p>
 
       {mensaje && (
-        <p className={estilos.mensaje} role="status">
-          {mensaje}
-        </p>
+        <MensajeTemporal mensaje={mensaje} alCerrar={() => setMensaje("")} />
       )}
       {error && (
         <p className={estilos.error} role="alert">

@@ -53,23 +53,48 @@ def cierre_del_dia(dia: date, horario: Horario) -> datetime | None:
 
 
 def cierre_dia_siguiente(inicio: datetime, horario: Horario) -> datetime | None:
-    """Cierre del día calendario siguiente, tal como lo pide la regla del apartado."""
+    """Cierre del día calendario siguiente."""
     local = _a_local(inicio)
     return cierre_del_dia(local.date() + timedelta(days=1), horario)
+
+
+def proximo_inicio_apartado(inicio: datetime, horario: Horario) -> datetime:
+    """Usa la hora actual durante la atención o la próxima apertura."""
+    local = _a_local(inicio)
+    for desplazamiento in range(len(DIAS_SEMANA) + 1):
+        dia = local.date() + timedelta(days=desplazamiento)
+        clave = DIAS_SEMANA[dia.weekday()]
+        tramo = horario.get(clave)
+        if not tramo:
+            continue
+        abre = _hora(tramo.get("abre", ""))
+        cierre = cierre_del_dia(dia, horario)
+        if abre is None or cierre is None:
+            continue
+        apertura = datetime.combine(dia, abre, tzinfo=zona_horaria())
+        if desplazamiento == 0:
+            if local < apertura:
+                return apertura
+            if local < cierre:
+                return local
+        else:
+            return apertura
+    return local
 
 
 def calcular_vencimiento(
     inicio: datetime, apartado_horas: int, horario: Horario
 ) -> datetime:
-    """Aplica ``menor(inicio + horas, cierre del día siguiente)``.
+    """Aplica el plazo sin permitir que venza fuera del horario del negocio.
 
-    Si el día siguiente no tiene horario válido, se usa solo el plazo.
+    Si se crea fuera del horario, el plazo empieza en la próxima apertura.
     """
-    limite = _a_utc(inicio) + timedelta(hours=max(1, apartado_horas))
-    cierre = cierre_dia_siguiente(inicio, horario)
+    inicio_local = proximo_inicio_apartado(inicio, horario)
+    limite = inicio_local + timedelta(hours=max(1, apartado_horas))
+    cierre = cierre_del_dia(inicio_local.date(), horario)
     if cierre is None:
-        return limite
-    return min(limite, _a_utc(cierre))
+        return _a_utc(limite)
+    return _a_utc(min(limite, cierre))
 
 
 def calcular_extension(
@@ -78,12 +103,13 @@ def calcular_extension(
     apartado_horas: int,
     horario: Horario,
 ) -> datetime | None:
-    """Extiende el apartado sin pasar el cierre del día siguiente al inicio.
+    """Extiende el apartado sin pasar el cierre del mismo día.
 
     Devuelve ``None`` cuando ya no es posible extender porque se alcanzó el tope.
     """
     limite = _a_utc(vence_actual) + timedelta(hours=max(1, apartado_horas))
-    cierre = cierre_dia_siguiente(inicio_original, horario)
+    inicio_local = _a_local(inicio_original)
+    cierre = cierre_del_dia(inicio_local.date(), horario)
     nuevo = min(limite, _a_utc(cierre)) if cierre else limite
     if nuevo <= _a_utc(vence_actual):
         return None

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -36,15 +35,12 @@ class HistorialCliente:
 
 
 def normalizar_telefono(telefono: str) -> str:
-    """Deja solo los 8 dígitos locales; acepta el prefijo de Nicaragua."""
-    digitos = re.sub(r"\D", "", telefono or "")
-    if len(digitos) == 11 and digitos.startswith("505"):
-        digitos = digitos[3:]
-    if len(digitos) != 8:
+    """Valida el teléfono local de ocho dígitos, sin prefijo ni separadores."""
+    if len(telefono) != 8 or not telefono.isascii() or not telefono.isdigit():
         raise TelefonoInvalido(
             "El teléfono debe tener 8 dígitos, por ejemplo 86352230."
         )
-    return digitos
+    return telefono
 
 
 def obtener_o_crear_cliente(db: Session, telefono: str, nombre: str) -> Cliente:

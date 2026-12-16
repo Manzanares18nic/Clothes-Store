@@ -138,18 +138,6 @@ export function DashboardPanel() {
               <small>{datos.mes.ventas} ventas</small>
             </div>
             <div className={estilos.metrica}>
-              <dt>Rango elegido</dt>
-              <dd>{formatearCordobas(datos.rango.total)}</dd>
-              <small>{datos.rango.ventas} ventas</small>
-            </div>
-          </dl>
-
-          <dl className={estilos.filaMetricas}>
-            <div className={estilos.metrica}>
-              <dt>Ticket promedio del rango</dt>
-              <dd>{formatearCordobas(datos.rango.ticket_promedio)}</dd>
-            </div>
-            <div className={estilos.metrica}>
               <dt>Eventos “Pedir por WhatsApp”</dt>
               <dd>{datos.interes_whatsapp}</dd>
               <small>Interés del catálogo en el rango</small>
@@ -224,54 +212,17 @@ export function DashboardPanel() {
 
           <div className={estilos.dosColumnas}>
             <section className={estilos.bloque}>
-              <h3 className={estilos.formularioTitulo}>Total por categoría</h3>
+              <h3 className={estilos.formularioTitulo}>
+                Categoría más vendida
+              </h3>
               {datos.categorias.length === 0 ? (
                 <p className={estilos.vacio}>Sin ventas en el rango.</p>
               ) : (
                 <ul className={estilos.listaSimple}>
-                  {datos.categorias.map((categoria) => (
+                  {datos.categorias.slice(0, 1).map((categoria) => (
                     <li key={categoria.categoria} className={estilos.filaLista}>
                       <span>{etiquetaCategoria(categoria.categoria)}</span>
-                      <strong>{formatearCordobas(categoria.total)}</strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-
-            <section className={estilos.bloque}>
-              <h3 className={estilos.formularioTitulo}>Total por público</h3>
-              {datos.sexos.length === 0 ? (
-                <p className={estilos.vacio}>Sin ventas en el rango.</p>
-              ) : (
-                <ul className={estilos.listaSimple}>
-                  {datos.sexos.map((sexo) => (
-                    <li key={sexo.sexo} className={estilos.filaLista}>
-                      <span>{etiquetaSexo(sexo.sexo)}</span>
-                      <strong>{formatearCordobas(sexo.total)}</strong>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-
-          <div className={estilos.dosColumnas}>
-            <section className={estilos.bloque}>
-              <h3 className={estilos.formularioTitulo}>Prendas más vendidas</h3>
-              {datos.top_prendas.length === 0 ? (
-                <p className={estilos.vacio}>Sin ventas en el rango.</p>
-              ) : (
-                <ul className={estilos.listaSimple}>
-                  {datos.top_prendas.map((prenda) => (
-                    <li key={prenda.prenda_id} className={estilos.filaLista}>
-                      <div>
-                        <strong>{prenda.codigo}</strong>
-                        <p>{prenda.nombre}</p>
-                      </div>
-                      <span>
-                        {prenda.ventas} · {formatearCordobas(prenda.total)}
-                      </span>
+                      <strong>{categoria.ventas} ventas</strong>
                     </li>
                   ))}
                 </ul>
@@ -280,31 +231,45 @@ export function DashboardPanel() {
 
             <section className={estilos.bloque}>
               <h3 className={estilos.formularioTitulo}>
-                Sin venta hace más de 60 días
+                Público más constante
               </h3>
-              {datos.sin_venta_60_dias.length === 0 ? (
-                <p className={estilos.vacio}>
-                  Todo el inventario registrado tiene ventas recientes.
-                </p>
+              {datos.sexos.length === 0 ? (
+                <p className={estilos.vacio}>Sin ventas en el rango.</p>
               ) : (
                 <ul className={estilos.listaSimple}>
-                  {datos.sin_venta_60_dias.map((prenda) => (
-                    <li key={prenda.prenda_id} className={estilos.filaLista}>
-                      <div>
-                        <strong>{prenda.codigo}</strong>
-                        <p>{prenda.nombre}</p>
-                      </div>
-                      <span>
-                        {prenda.dias_sin_venta === null
-                          ? "Nunca vendida"
-                          : `${prenda.dias_sin_venta} días`}
-                      </span>
+                  {datos.sexos.slice(0, 1).map((sexo) => (
+                    <li key={sexo.sexo} className={estilos.filaLista}>
+                      <span>{etiquetaSexo(sexo.sexo)}</span>
+                      <strong>{sexo.ventas} ventas</strong>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
           </div>
+
+          {datos.sin_venta_60_dias.length > 0 && (
+            <section className={estilos.bloque}>
+              <h3 className={estilos.formularioTitulo}>
+                Sin venta hace más de 60 días
+              </h3>
+              <ul className={estilos.listaSimple}>
+                {datos.sin_venta_60_dias.map((prenda) => (
+                  <li key={prenda.prenda_id} className={estilos.filaLista}>
+                    <div>
+                      <strong>{prenda.codigo}</strong>
+                      <p>{prenda.nombre}</p>
+                    </div>
+                    <span>
+                      {prenda.dias_sin_venta === null
+                        ? "Nunca vendida"
+                        : `${prenda.dias_sin_venta} días`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </>
       )}
     </section>

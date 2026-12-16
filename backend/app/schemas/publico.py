@@ -41,7 +41,6 @@ class ConfiguracionPublica(BaseModel):
     telefono_whatsapp: str
     direccion: str
     horario: dict[str, dict[str, str]]
-    texto_politica_devoluciones: str
     apartado_horas: int = Field(gt=0, le=168)
 
 

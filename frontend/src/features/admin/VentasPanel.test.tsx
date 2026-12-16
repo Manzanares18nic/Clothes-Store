@@ -19,6 +19,8 @@ const VENTA: VentaAdmin = {
   apartado_id: null,
   cliente_nombre: null,
   monto: 450,
+  monto_total: 450,
+  anticipo_pendiente: false,
   fecha_hora: "2026-12-14T18:00:00Z",
   anulada: false,
   anulada_motivo: null,
@@ -43,11 +45,21 @@ describe("panel de ventas", () => {
 
     expect(await screen.findByText("Camisa azul")).toBeInTheDocument();
     expect(screen.getAllByText("C$ 450").length).toBeGreaterThan(0);
+    expect(screen.getByText("Visitante")).toBeInTheDocument();
     expect(adminApi.listarVentas).toHaveBeenCalledWith({
       desde: expect.any(String),
       hasta: expect.any(String),
       incluirAnuladas: true,
     });
+
+    fireEvent.click(screen.getByLabelText("Incluir anuladas"));
+    await waitFor(() =>
+      expect(adminApi.listarVentas).toHaveBeenLastCalledWith({
+        desde: expect.any(String),
+        hasta: expect.any(String),
+        incluirAnuladas: false,
+      })
+    );
 
     fireEvent.click(
       screen.getByRole("button", { name: "Anular devolución" })
@@ -63,5 +75,24 @@ describe("panel de ventas", () => {
       await screen.findByText(/Venta de CVH-1001 anulada/)
     ).toBeInTheDocument();
     confirmar.mockRestore();
+  });
+
+  it("muestra el saldo de un anticipo como ingreso parcial", async () => {
+    vi.mocked(adminApi.listarVentas).mockResolvedValue([
+      {
+        ...VENTA,
+        monto: 225,
+        monto_total: 450,
+        anticipo_pendiente: true,
+      },
+    ]);
+    render(<VentasPanel />);
+
+    expect(await screen.findByText("Anticipo recibido")).toBeInTheDocument();
+    expect(screen.getByText("C$ 225 de C$ 450")).toBeInTheDocument();
+    expect(screen.getAllByText("C$ 225").length).toBeGreaterThan(1);
+    expect(
+      screen.getByRole("button", { name: "Devolver anticipo" })
+    ).toBeInTheDocument();
   });
 });

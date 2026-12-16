@@ -7,10 +7,11 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.db.models.evento_publico import EventoPublico
+from app.db.models.categoria import Categoria
 from app.db.models.faq import Faq
 from app.db.models.prenda import Prenda
 from app.db.session import get_db
@@ -32,16 +33,6 @@ router = APIRouter(
 )
 
 Talla = Literal["S", "M", "L", "XL"]
-Categoria = Literal[
-    "niños",
-    "navideña",
-    "shorts",
-    "camisas",
-    "pantalones",
-    "vestidos",
-    "gorras",
-    "zapatos",
-]
 Sexo = Literal["mujer", "hombre", "niño", "niña", "unisex"]
 Disponibilidad = Literal["todas", "disponible", "apartada"]
 Origen = Literal["wa", "qr", "directo"]
@@ -76,7 +67,7 @@ def _prenda_publica(prenda: Prenda) -> PrendaPublica:
 @router.get("/prendas", response_model=list[PrendaPublica])
 def listar_prendas(
     talla: Talla | None = None,
-    categoria: Categoria | None = None,
+    categoria: str | None = Query(default=None, max_length=40),
     sexo: Sexo | None = None,
     disponibilidad: Disponibilidad = "todas",
     q: str | None = Query(default=None, max_length=80),
@@ -112,7 +103,12 @@ def listar_prendas(
             )
         )
 
-    filas = db.execute(consulta.order_by(Prenda.codigo)).all()
+    filas = db.execute(
+        consulta.order_by(
+            case((Prenda.estado == "disponible", 0), else_=1),
+            Prenda.codigo,
+        )
+    ).all()
     return [
         PrendaPublica(
             id=fila.id,
@@ -127,6 +123,13 @@ def listar_prendas(
         )
         for fila in filas
     ]
+
+
+@router.get("/categorias", response_model=list[str])
+def listar_categorias_publicas(db: Session = Depends(get_db)) -> list[str]:
+    return list(
+        db.scalars(select(Categoria.nombre).order_by(Categoria.nombre)).all()
+    )
 
 
 @router.get("/prendas/{prenda_id}", response_model=PrendaPublica)

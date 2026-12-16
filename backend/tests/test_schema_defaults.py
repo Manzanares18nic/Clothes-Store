@@ -15,10 +15,14 @@ def test_default_config_values() -> None:
 
 
 def test_default_faqs_count_and_non_empty() -> None:
-    """Verifica que existen las 9 preguntas frecuentes iniciales activas y con respuesta."""
+    """La política de devoluciones se conserva, pero no se publica como FAQ."""
     assert len(DEFAULT_FAQS) == 9
     assert [faq["orden"] for faq in DEFAULT_FAQS] == list(range(1, 10))
-    assert all(faq["activa"] and faq["pregunta"].strip() and faq["respuesta"].strip() for faq in DEFAULT_FAQS)
+    assert all(faq["pregunta"].strip() and faq["respuesta"].strip() for faq in DEFAULT_FAQS)
+    devoluciones = next(
+        faq for faq in DEFAULT_FAQS if faq["pregunta"] == "¿Puedo devolver una prenda?"
+    )
+    assert devoluciones["activa"] is False
 
 
 def test_metadata_tables_and_cascades() -> None:
@@ -33,6 +37,7 @@ def test_metadata_tables_and_cascades() -> None:
         "configuracion",
         "configuracion_historial",
         "faq",
+        "categorias",
     }
     assert expected.issubset(set(Base.metadata.tables.keys()))
 

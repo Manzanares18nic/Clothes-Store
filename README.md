@@ -36,9 +36,10 @@ El servidor usa el rewrite `/api/*` hacia el backend para conservar la cookie de
 ## Reglas de negocio
 
 - El catálogo público muestra solo prendas disponibles o apartadas.
-- Un apartado dura `apartado_horas`, medido dentro del horario de atención y limitado al cierre del día siguiente al inicio original.
+- Un apartado dura hasta `apartado_horas` dentro del horario de atención y vence como máximo al cierre del mismo día. Si se registra fuera de horario, el plazo empieza en la próxima apertura.
 - Los apartados vencidos pasan a `vencida` y liberan la prenda. La revisión ocurre dentro de cada lectura/escritura relevante de la API; no usa cron ni `pg_cron`.
 - Un cliente marcado con anticipo o bajo la configuración general queda `pendiente` hasta que se confirme el anticipo.
+- El anticipo recibido registra el 50% como ingreso parcial; al completar la compra se actualiza la misma venta. Si el apartado se cancela o vence, el anticipo permanece registrado hasta que se anule manualmente por devolución.
 - Dos estados `vencida` o `no_llego` generan una alerta manual. Nunca impiden crear otro apartado.
 - Los datos de clientes se retienen 12 meses desde su último apartado. Las ventas conservan su monto y se separan del apartado eliminado.
 - Las devoluciones anulan la venta, conservan el registro y devuelven la prenda a disponible.

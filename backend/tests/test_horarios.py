@@ -40,19 +40,25 @@ def test_apartado_de_cuatro_horas_usa_el_plazo_normal() -> None:
     assert vence.astimezone(MANAGUA) == local(2026, 12, 14, 14, 0)
 
 
-def test_plazo_largo_se_corta_en_el_cierre_del_dia_siguiente() -> None:
+def test_plazo_largo_se_corta_en_el_cierre_del_mismo_dia() -> None:
     inicio = local(2026, 12, 20, 19, 0)  # domingo
     vence = calcular_vencimiento(inicio, 30, DEFAULT_HORARIO)
 
-    # 30 horas llegarían al martes, pero el tope es el lunes a las 21:30.
-    assert vence.astimezone(MANAGUA) == local(2026, 12, 21, 21, 30)
+    assert vence.astimezone(MANAGUA) == local(2026, 12, 20, 21, 0)
 
 
-def test_apartado_fuera_de_horario_respeta_el_cierre_siguiente() -> None:
+def test_apartado_de_cuatro_horas_se_corta_antes_del_cierre() -> None:
+    inicio = local(2026, 12, 14, 19, 0)
+    vence = calcular_vencimiento(inicio, 4, DEFAULT_HORARIO)
+
+    assert vence.astimezone(MANAGUA) == local(2026, 12, 14, 21, 30)
+
+
+def test_apartado_fuera_de_horario_empieza_en_la_proxima_apertura() -> None:
     inicio = local(2026, 12, 14, 23, 0)  # lunes, local cerrado
     vence = calcular_vencimiento(inicio, 4, DEFAULT_HORARIO)
 
-    assert vence.astimezone(MANAGUA) == local(2026, 12, 15, 3, 0)
+    assert vence.astimezone(MANAGUA) == local(2026, 12, 15, 12, 0)
     assert cierre_dia_siguiente(inicio, DEFAULT_HORARIO).astimezone(MANAGUA) == local(
         2026, 12, 15, 21, 30
     )
@@ -75,9 +81,9 @@ def test_extension_suma_otro_plazo_y_respeta_el_cierre() -> None:
     assert extendido.astimezone(MANAGUA) == local(2026, 12, 14, 18, 0)
 
 
-def test_extension_no_pasa_del_cierre_del_dia_siguiente() -> None:
+def test_extension_no_pasa_del_cierre_del_mismo_dia() -> None:
     inicio = local(2026, 12, 14, 10, 0)
-    tope = local(2026, 12, 15, 21, 30)
+    tope = local(2026, 12, 14, 21, 30)
     extendido = calcular_extension(inicio, tope, 4, DEFAULT_HORARIO)
 
     assert extendido is None
@@ -86,6 +92,6 @@ def test_extension_no_pasa_del_cierre_del_dia_siguiente() -> None:
 def test_extension_con_plazo_largo_se_corta_en_el_cierre() -> None:
     inicio = local(2026, 12, 14, 10, 0)
     vence = calcular_vencimiento(inicio, 40, DEFAULT_HORARIO)
-    assert vence.astimezone(MANAGUA) == local(2026, 12, 15, 21, 30)
+    assert vence.astimezone(MANAGUA) == local(2026, 12, 14, 21, 30)
 
     assert calcular_extension(inicio, vence, 4, DEFAULT_HORARIO) is None

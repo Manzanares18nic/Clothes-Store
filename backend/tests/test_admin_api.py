@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -93,6 +93,7 @@ def crear_apartado(
 
 def test_rutas_nuevas_del_panel_exigen_sesion(client: TestClient) -> None:
     assert client.get("/api/admin/prendas").status_code == 401
+    assert client.get(f"/api/admin/prendas/{uuid4()}/foto").status_code == 401
     assert client.get("/api/admin/apartados").status_code == 401
     assert (
         client.post(
@@ -108,6 +109,156 @@ def test_rutas_nuevas_del_panel_exigen_sesion(client: TestClient) -> None:
     assert client.get("/api/admin/clientes/88888888").status_code == 401
     assert client.patch("/api/admin/clientes/" + str(uuid4())).status_code == 401
     assert client.delete("/api/admin/clientes/" + str(uuid4())).status_code == 401
+
+
+def test_crear_prenda_con_foto_genera_codigo_y_la_publica(
+    client: TestClient, db: Session, administradora
+) -> None:
+    iniciar_sesion(client)
+
+    respuesta = client.post(
+        "/api/admin/prendas",
+        data={
+            "nombre": "  Camisa azul  ",
+            "talla": "M",
+            "precio": "450",
+            "categoria": "camisas",
+            "sexo": "hombre",
+        },
+        files={"foto": ("camisa.jpg", b"\xff\xd8\xffimagen", "image/jpeg")},
+    )
+
+    assert respuesta.status_code == 201
+    prenda = respuesta.json()
+    assert prenda["codigo"].startswith("CVH-")
+    assert prenda["nombre"] == "Camisa azul"
+    assert prenda["estado"] == "disponible"
+    assert prenda["foto_url"] == f"/api/admin/prendas/{prenda['id']}/foto"
+
+    foto = client.get(prenda["foto_url"])
+    assert foto.status_code == 200
+    assert foto.headers["content-type"] == "image/jpeg"
+    assert foto.content == b"\xff\xd8\xffimagen"
+
+    prenda_db = db.get(Prenda, UUID(prenda["id"]))
+    assert prenda_db is not None
+    prenda_db.estado = "vendida"
+    db.flush()
+    foto_vendida = client.get(prenda["foto_url"])
+    assert foto_vendida.status_code == 200
+    assert foto_vendida.content == b"\xff\xd8\xffimagen"
+
+
+def test_crear_prenda_rechaza_contenido_que_no_es_una_foto(
+    client: TestClient, administradora
+) -> None:
+    iniciar_sesion(client)
+
+    respuesta = client.post(
+        "/api/admin/prendas",
+        data={
+            "nombre": "Camisa falsa",
+            "talla": "M",
+            "precio": "450",
+            "categoria": "camisas",
+            "sexo": "hombre",
+        },
+        files={"foto": ("camisa.jpg", b"no es jpeg", "image/jpeg")},
+    )
+
+    assert respuesta.status_code == 422
+
+
+def test_crear_prenda_rechaza_nombres_con_numeros(
+    client: TestClient, administradora
+) -> None:
+    iniciar_sesion(client)
+
+    respuesta = client.post(
+        "/api/admin/prendas",
+        data={
+            "nombre": "Camisa 2",
+            "talla": "M",
+            "precio": "450",
+            "categoria": "camisas",
+            "sexo": "hombre",
+        },
+        files={"foto": ("camisa.jpg", b"\xff\xd8\xffimagen", "image/jpeg")},
+    )
+
+    assert respuesta.status_code == 422
+
+
+def test_admin_administra_categorias_y_protege_historial_de_prendas(
+    client: TestClient, db: Session, administradora
+) -> None:
+    iniciar_sesion(client)
+
+    categoria = client.post("/api/admin/categorias", json={"nombre": "Ropa formal"})
+    assert categoria.status_code == 201
+    assert categoria.json()["nombre"] == "Ropa formal"
+
+    prenda = crear_prenda(db, categoria="Ropa formal")
+    editada = client.put(
+        f"/api/admin/prendas/{prenda.id}",
+        data={
+            "nombre": "Camisa elegante",
+            "talla": "L",
+            "precio": "700",
+            "categoria": "Ropa formal",
+            "sexo": "hombre",
+        },
+    )
+    assert editada.status_code == 200
+    assert editada.json()["nombre"] == "Camisa elegante"
+    assert editada.json()["precio"] == 700
+
+    usada = client.delete("/api/admin/categorias/Ropa%20formal")
+    assert usada.status_code == 409
+    assert client.delete(f"/api/admin/prendas/{prenda.id}").status_code == 204
+    assert client.delete("/api/admin/categorias/Ropa%20formal").status_code == 204
+
+
+def test_admin_no_edita_prenda_vendida(
+    client: TestClient, db: Session, administradora
+) -> None:
+    prenda = crear_prenda(db, estado="vendida")
+    iniciar_sesion(client)
+
+    respuesta = client.put(
+        f"/api/admin/prendas/{prenda.id}",
+        data={
+            "nombre": "Camisa actualizada",
+            "talla": "L",
+            "precio": "700",
+            "categoria": "camisas",
+            "sexo": "hombre",
+        },
+    )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"] == "No se puede editar una prenda vendida."
+    db.refresh(prenda)
+    assert prenda.nombre == "Camisa de prueba"
+
+
+def test_admin_no_elimina_prenda_con_ventas(
+    client: TestClient, db: Session, administradora
+) -> None:
+    prenda = crear_prenda(db)
+    db.add(
+        Venta(
+            prenda_id=prenda.id,
+            monto=prenda.precio,
+            monto_total=prenda.precio,
+        )
+    )
+    db.commit()
+    iniciar_sesion(client)
+
+    respuesta = client.delete(f"/api/admin/prendas/{prenda.id}")
+
+    assert respuesta.status_code == 409
 
 
 def test_buscador_del_panel_encuentra_por_codigo_y_por_nombre(
@@ -126,7 +277,7 @@ def test_buscador_del_panel_encuentra_por_codigo_y_por_nombre(
     assert [item["codigo"] for item in por_nombre.json()] == ["CVH-1002"]
 
 
-def test_crear_apartado_marca_la_prenda_y_normaliza_el_telefono(
+def test_crear_apartado_marca_la_prenda_y_acepta_telefono_local(
     client: TestClient, db: Session, administradora
 ) -> None:
     prenda = crear_prenda(db)
@@ -136,7 +287,7 @@ def test_crear_apartado_marca_la_prenda_y_normaliza_el_telefono(
         "/api/admin/apartados",
         json={
             "prenda_id": str(prenda.id),
-            "telefono": "+505 8635-2230",
+            "telefono": "86352230",
             "nombre": "  Juana Pérez  ",
             "origen": "wa",
         },
@@ -157,6 +308,36 @@ def test_crear_apartado_marca_la_prenda_y_normaliza_el_telefono(
     cliente = db.scalar(select(Cliente).where(Cliente.telefono == "86352230"))
     assert cliente is not None
     assert cliente.nombre_ultimo == "Juana Pérez"
+
+
+@pytest.mark.parametrize(
+    ("telefono", "nombre"),
+    [
+        ("8635abcd", "Juana Pérez"),
+        ("50586352230", "Juana Pérez"),
+        ("86352230", "Juana 2"),
+    ],
+)
+def test_apartado_rechaza_telefono_o_nombre_invalidos(
+    client: TestClient,
+    db: Session,
+    administradora,
+    telefono: str,
+    nombre: str,
+) -> None:
+    prenda = crear_prenda(db)
+    iniciar_sesion(client)
+
+    respuesta = client.post(
+        "/api/admin/apartados",
+        json={
+            "prenda_id": str(prenda.id),
+            "telefono": telefono,
+            "nombre": nombre,
+        },
+    )
+
+    assert respuesta.status_code == 422
 
 
 def test_no_se_pueden_crear_dos_apartados_sobre_la_misma_prenda(
@@ -230,6 +411,91 @@ def test_cliente_con_anticipo_queda_pendiente_hasta_marcarlo(
     assert confirmado.status_code == 200
     assert confirmado.json()["estado"] == "confirmada"
     assert confirmado.json()["anticipo_recibido"] is True
+
+    ventas = client.get("/api/admin/ventas").json()
+    assert len(ventas) == 1
+    anticipo = ventas[0]
+    assert anticipo["monto"] == 225
+    assert anticipo["monto_total"] == 450
+    assert anticipo["anticipo_pendiente"] is True
+
+    completa = client.post(
+        "/api/admin/ventas",
+        json={
+            "prenda_id": str(prenda.id),
+            "apartado_id": creado.json()["id"],
+        },
+    )
+    assert completa.status_code == 201
+    assert completa.json()["id"] == anticipo["id"]
+    assert completa.json()["monto"] == 450
+    assert completa.json()["monto_total"] == 450
+    assert completa.json()["anticipo_pendiente"] is False
+
+
+def test_anticipo_inicial_es_mitad_y_se_conserva_si_no_llegan(
+    client: TestClient, db: Session, administradora
+) -> None:
+    prenda = crear_prenda(db, precio=451)
+    iniciar_sesion(client)
+
+    apartado = client.post(
+        "/api/admin/apartados",
+        json={
+            "prenda_id": str(prenda.id),
+            "telefono": "88880015",
+            "nombre": "Cliente Anticipo Inicial",
+            "anticipo_recibido": True,
+        },
+    )
+    assert apartado.status_code == 201
+
+    ventas = client.get("/api/admin/ventas").json()
+    assert len(ventas) == 1
+    assert ventas[0]["monto"] == 226
+    assert ventas[0]["monto_total"] == 451
+    assert ventas[0]["anticipo_pendiente"] is True
+
+    cerrado = client.post(
+        f"/api/admin/apartados/{apartado.json()['id']}/cerrar",
+        json={"estado": "no_llego"},
+    )
+    assert cerrado.status_code == 200
+    ventas_despues = client.get("/api/admin/ventas").json()
+    assert len(ventas_despues) == 1
+    assert ventas_despues[0]["monto"] == 226
+    assert ventas_despues[0]["anulada"] is False
+
+
+def test_devolver_anticipo_anula_el_ingreso_sin_liberar_apartado(
+    client: TestClient, db: Session, administradora
+) -> None:
+    prenda = crear_prenda(db, precio=600)
+    iniciar_sesion(client)
+    apartado = client.post(
+        "/api/admin/apartados",
+        json={
+            "prenda_id": str(prenda.id),
+            "telefono": "88880016",
+            "nombre": "Cliente con devolución",
+            "anticipo_recibido": True,
+        },
+    )
+    assert apartado.status_code == 201
+    venta = client.get("/api/admin/ventas").json()[0]
+
+    anulada = client.post(
+        f"/api/admin/ventas/{venta['id']}/anular",
+        json={"motivo": "Anticipo devuelto"},
+    )
+
+    assert anulada.status_code == 200
+    assert anulada.json()["anulada"] is True
+    db.expire_all()
+    assert db.get(Prenda, prenda.id).estado == "apartada"
+    apartado_db = db.get(Apartado, UUID(apartado.json()["id"]))
+    assert apartado_db is not None
+    assert apartado_db.anticipo_recibido is False
 
 
 def test_anticipo_general_configurado_deja_pendiente(
@@ -343,6 +609,35 @@ def test_historial_inexistente_devuelve_404(
     assert client.get("/api/admin/clientes/123").status_code == 422
 
 
+def test_crear_cliente_presencial_valida_nombre_y_telefono(
+    client: TestClient, db: Session, administradora
+) -> None:
+    iniciar_sesion(client)
+
+    respuesta = client.post(
+        "/api/admin/clientes",
+        json={"nombre": "  María Pérez  ", "telefono": "86352230"},
+    )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["nombre_ultimo"] == "María Pérez"
+    assert respuesta.json()["telefono"] == "86352230"
+    assert (
+        client.post(
+            "/api/admin/clientes",
+            json={"nombre": "Otra Persona", "telefono": "86352230"},
+        ).status_code
+        == 409
+    )
+    assert (
+        client.post(
+            "/api/admin/clientes",
+            json={"nombre": "Persona 2", "telefono": "123"},
+        ).status_code
+        == 422
+    )
+
+
 def test_marcar_anticipo_y_guardar_notas(
     client: TestClient, db: Session, administradora
 ) -> None:
@@ -378,7 +673,12 @@ def test_borrar_historial_conserva_la_venta_sin_apartado(
     prenda = crear_prenda(db, estado="vendida")
     apartado = crear_apartado(db, prenda, cliente, estado="recogida")
     apartado_id = apartado.id
-    venta = Venta(prenda_id=prenda.id, apartado_id=apartado.id, monto=450)
+    venta = Venta(
+        prenda_id=prenda.id,
+        apartado_id=apartado.id,
+        monto=450,
+        monto_total=450,
+    )
     db.add(venta)
     db.commit()
     venta_id = venta.id

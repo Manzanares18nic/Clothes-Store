@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -13,9 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.db.models.apartado import Apartado
 from app.db.models.cliente import Cliente
+from app.db.models.configuracion import Configuracion
 from app.db.models.evento_publico import EventoPublico
 from app.db.models.prenda import Prenda
 from app.db.models.venta import Venta
+from app.servicios.periodos import hoy_local
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("TEST_DATABASE_URL"),
@@ -82,6 +84,7 @@ def crear_venta(
     venta = Venta(
         prenda_id=prenda.id,
         monto=monto if monto is not None else prenda.precio,
+        monto_total=monto if monto is not None else prenda.precio,
         fecha_hora=fecha_hora or datetime.now(timezone.utc),
         anulada=anulada,
     )
@@ -206,6 +209,12 @@ def test_anular_venta_la_conserva_y_libera_la_prenda(
 def test_dashboard_calcula_totales_metricas_y_series(
     client: TestClient, db: Session, administradora
 ) -> None:
+    config_inicio = db.scalar(
+        select(Configuracion).where(Configuracion.clave == "fecha_inicio_uso")
+    )
+    assert config_inicio is not None
+    config_inicio.valor = "2025-01-01"
+
     camisa = crear_prenda(
         db, codigo="CVH-2001", nombre="Camisa vendida", precio=500,
         categoria="camisas", sexo="hombre",
@@ -217,6 +226,7 @@ def test_dashboard_calcula_totales_metricas_y_series(
     disponible = crear_prenda(
         db, codigo="CVH-2003", nombre="Prenda sin venta", precio=200
     )
+    disponible.creada_en = datetime(2024, 12, 31, tzinfo=timezone.utc)
     anulada = crear_prenda(
         db, codigo="CVH-2004", nombre="Venta anulada", precio=900
     )
@@ -257,19 +267,15 @@ def test_dashboard_calcula_totales_metricas_y_series(
 
     assert respuesta.status_code == 200
     datos = respuesta.json()
-    assert datos["rango"]["total"] == 1300
-    assert datos["rango"]["ventas"] == 2
-    assert datos["rango"]["ticket_promedio"] == 650
     assert datos["interes_whatsapp"] == 1
     assert len(datos["serie"]) == 31
     assert next(p for p in datos["serie"] if p["etiqueta"] == "2026-01-05")["total"] == 500
-    assert len(datos["comparativas"]) == 2
+    assert len(datos["comparativas"]) == 1
     assert {c["categoria"] for c in datos["categorias"]} == {
         "camisas",
         "vestidos",
     }
     assert {s["sexo"] for s in datos["sexos"]} == {"hombre", "mujer"}
-    assert len(datos["top_prendas"]) == 2
     assert any(
         p["codigo"] == disponible.codigo for p in datos["sin_venta_60_dias"]
     )
@@ -293,6 +299,43 @@ def test_dashboard_calcula_totales_metricas_y_series(
     ]
 
 
+def test_dashboard_ignora_ventas_anteriores_al_inicio_de_uso(
+    client: TestClient, db: Session, administradora
+) -> None:
+    hoy = hoy_local()
+    inicio = hoy - timedelta(days=30)
+    config_inicio = db.scalar(
+        select(Configuracion).where(Configuracion.clave == "fecha_inicio_uso")
+    )
+    assert config_inicio is not None
+    config_inicio.valor = inicio.isoformat()
+
+    prenda = crear_prenda(db)
+    crear_venta(
+        db,
+        prenda,
+        fecha_hora=datetime.combine(
+            inicio - timedelta(days=1), datetime.min.time(), timezone.utc
+        )
+        + timedelta(hours=18),
+    )
+    iniciar_sesion(client)
+
+    respuesta = client.get(
+        "/api/admin/dashboard",
+        params={
+            "desde": (inicio - timedelta(days=10)).isoformat(),
+            "hasta": hoy.isoformat(),
+        },
+    )
+
+    assert respuesta.status_code == 200
+    datos = respuesta.json()
+    assert datos["serie"][0]["desde"] == inicio.isoformat()
+    assert datos["mes"]["total"] == 0
+    assert datos["sin_venta_60_dias"] == []
+
+
 def test_dashboard_rechaza_rangos_invertidos_o_muy_largos(
     client: TestClient, administradora
 ) -> None:
@@ -313,6 +356,11 @@ def test_dashboard_rechaza_rangos_invertidos_o_muy_largos(
 def test_calendario_devuelve_cada_dia_del_mes(
     client: TestClient, db: Session, administradora
 ) -> None:
+    config_inicio = db.scalar(
+        select(Configuracion).where(Configuracion.clave == "fecha_inicio_uso")
+    )
+    assert config_inicio is not None
+    config_inicio.valor = "2025-01-01"
     prenda = crear_prenda(db)
     crear_venta(
         db, prenda, monto=500,

@@ -41,7 +41,7 @@ export function PrendaCard({ prenda, telefono, origen }: Props) {
           <span className={estilos.sinFoto}>Sin foto</span>
         )}
         {prenda.estado === "apartada" && (
-          <span className={estilos.etiquetaApartada}>Apartado temporalmente</span>
+          <span className={estilos.etiquetaApartada}>Apartado</span>
         )}
       </div>
 
@@ -65,15 +65,21 @@ export function PrendaCard({ prenda, telefono, origen }: Props) {
         <p className={estilos.precio}>
           C$ {prenda.precio.toLocaleString("es-NI")}
         </p>
-        <a
-          className={estilos.botonWhatsApp}
-          href={enlace}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={pedirPorWhatsApp}
-        >
-          Pedir por WhatsApp
-        </a>
+        {prenda.estado === "disponible" ? (
+          <a
+            className={estilos.botonWhatsApp}
+            href={enlace}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={pedirPorWhatsApp}
+          >
+            Apartar por WhatsApp
+          </a>
+        ) : (
+          <p className={estilos.mensajeApartada} role="status">
+            Apartada temporalmente.
+          </p>
+        )}
       </div>
     </li>
   );

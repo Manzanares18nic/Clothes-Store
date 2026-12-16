@@ -9,6 +9,7 @@ import { listarVentas, obtenerCalendario } from "../../lib/adminApi";
 import {
   fechaLocalISO,
   formatearCordobas,
+  formatearDecimal,
   formatearFecha,
   formatearFechaHora,
   nombreMes,
@@ -131,7 +132,7 @@ export function CalendarioPanel() {
           onClick={() => cambiarMes(-1)}
           aria-label="Mes anterior"
         >
-          ← Anterior
+          ←
         </button>
         <strong className={estilos.calendarioMes}>
           {nombreMes(anio, mes)}
@@ -142,7 +143,7 @@ export function CalendarioPanel() {
           onClick={() => cambiarMes(1)}
           aria-label="Mes siguiente"
         >
-          Siguiente →
+          →
         </button>
       </div>
 
@@ -178,7 +179,7 @@ export function CalendarioPanel() {
                       </span>
                       <span className={estilos.diaTotal}>
                         {dia.total > 0
-                          ? formatearCordobas(dia.total)
+                          ? formatearDecimal(dia.total)
                           : "—"}
                       </span>
                     </button>

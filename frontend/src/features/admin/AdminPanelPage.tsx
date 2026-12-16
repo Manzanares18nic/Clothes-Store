@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 
 import type {
   ApartadoAdmin,
+  ClienteLista,
   ClienteHistorial,
   OrigenApartado,
   PrendaAdmin,
@@ -14,8 +21,13 @@ import {
   buscarPrendas,
   cerrarApartado,
   cerrarSesion,
+  crearCategoria,
+  crearCliente,
   crearApartado,
-  extenderApartado,
+  eliminarCategoria,
+  eliminarPrenda,
+  listarCategorias,
+  listarClientes,
   listarApartados,
   marcarAnticipo,
   obtenerSesion,
@@ -32,6 +44,8 @@ import { etiquetaCategoria, etiquetaSexo } from "../catalogo/constantes";
 import { CalendarioPanel } from "./CalendarioPanel";
 import { ConfiguracionPanel } from "./ConfiguracionPanel";
 import { DashboardPanel } from "./DashboardPanel";
+import { MensajeTemporal } from "./MensajeTemporal";
+import { PrendaNuevaForm } from "./PrendaNuevaForm";
 import { VentasPanel } from "./VentasPanel";
 import estilos from "./panel.module.css";
 
@@ -44,11 +58,18 @@ type Vista =
   | "calendario"
   | "configuracion";
 
+type FiltroEstadoPrenda = "todos" | "disponible" | "apartada" | "vendida";
+
 interface FormApartado {
   nombre: string;
   telefono: string;
   origen: OrigenApartado;
   anticipo_recibido: boolean;
+}
+
+interface FormCliente {
+  nombre: string;
+  telefono: string;
 }
 
 const FORMULARIO_INICIAL: FormApartado = {
@@ -57,6 +78,8 @@ const FORMULARIO_INICIAL: FormApartado = {
   origen: "wa",
   anticipo_recibido: false,
 };
+
+const CLIENTE_INICIAL: FormCliente = { nombre: "", telefono: "" };
 
 const SECCIONES: Array<{ id: Vista; etiqueta: string }> = [
   { id: "prendas", etiqueta: "Prendas" },
@@ -82,17 +105,38 @@ export function AdminPanelPage() {
   const [vista, setVista] = useState<Vista>("prendas");
   const [prendas, setPrendas] = useState<PrendaAdmin[]>([]);
   const [apartados, setApartados] = useState<ApartadoAdmin[]>([]);
+  const [categorias, setCategorias] = useState<string[]>([]);
+  const [clientes, setClientes] = useState<ClienteLista[]>([]);
+  const [sugerenciasClientes, setSugerenciasClientes] = useState<ClienteLista[]>(
+    []
+  );
+  const [clienteSeleccionadoId, setClienteSeleccionadoId] = useState<
+    string | null
+  >(null);
   const [cargando, setCargando] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
+  const [mostrarFormularioPrenda, setMostrarFormularioPrenda] = useState(false);
+  const [mostrarFormularioCliente, setMostrarFormularioCliente] =
+    useState(false);
+  const [prendaEditando, setPrendaEditando] = useState<PrendaAdmin | null>(null);
+  const modalEdicionRef = useRef<HTMLDialogElement>(null);
+  const modalApartadoRef = useRef<HTMLDialogElement>(null);
 
   const [busqueda, setBusqueda] = useState("");
+  const [filtroEstadoPrenda, setFiltroEstadoPrenda] =
+    useState<FiltroEstadoPrenda>("todos");
+  const [busquedaApartado, setBusquedaApartado] = useState("");
+  const [busquedaCliente, setBusquedaCliente] = useState("");
+  const [nombreCategoria, setNombreCategoria] = useState("");
   const [seleccionada, setSeleccionada] = useState<PrendaAdmin | null>(null);
   const [formulario, setFormulario] =
     useState<FormApartado>(FORMULARIO_INICIAL);
+  const [errorApartado, setErrorApartado] = useState("");
+  const [formularioCliente, setFormularioCliente] =
+    useState<FormCliente>(CLIENTE_INICIAL);
 
-  const [telefonoCliente, setTelefonoCliente] = useState("");
   const [historial, setHistorial] = useState<ClienteHistorial | null>(null);
   const [clienteError, setClienteError] = useState("");
   const [notas, setNotas] = useState("");
@@ -119,12 +163,17 @@ export function AdminPanelPage() {
     setCargando(true);
     setError("");
     try {
-      const [prendasApi, apartadosApi] = await Promise.all([
-        buscarPrendas(),
-        listarApartados(),
-      ]);
+      const [prendasApi, apartadosApi, categoriasApi, clientesApi] =
+        await Promise.all([
+          buscarPrendas(),
+          listarApartados(),
+          listarCategorias(),
+          listarClientes(),
+        ]);
       setPrendas(prendasApi);
       setApartados(apartadosApi);
+      setCategorias(categoriasApi);
+      setClientes(clientesApi);
     } catch (fallo) {
       if (fallo instanceof ErrorHttp && fallo.status === 401) {
         setAutorizada(false);
@@ -142,19 +191,106 @@ export function AdminPanelPage() {
     }
   }, [autorizada]);
 
+  useEffect(() => {
+    if (!seleccionada || clienteSeleccionadoId) {
+      setSugerenciasClientes([]);
+      return;
+    }
+
+    const nombre = formulario.nombre.trim();
+    const consulta =
+      nombre.length >= 2
+        ? nombre
+        : formulario.telefono.length >= 3
+          ? formulario.telefono
+          : "";
+    if (!consulta) {
+      setSugerenciasClientes([]);
+      return;
+    }
+
+    setSugerenciasClientes([]);
+    setErrorApartado("");
+    let vigente = true;
+    const temporizador = window.setTimeout(() => {
+      listarClientes(consulta)
+        .then((resultados) => {
+          if (vigente) setSugerenciasClientes(resultados);
+        })
+        .catch((fallo: unknown) => {
+          if (vigente) setErrorApartado(mensajeDeError(fallo));
+        });
+    }, 250);
+    return () => {
+      vigente = false;
+      window.clearTimeout(temporizador);
+    };
+  }, [
+    clienteSeleccionadoId,
+    formulario.nombre,
+    formulario.telefono,
+    seleccionada,
+  ]);
+
+  useEffect(() => {
+    const dialogo = modalEdicionRef.current;
+    if (!prendaEditando || !dialogo) return;
+    dialogo.showModal();
+    return () => {
+      if (dialogo.open) dialogo.close();
+    };
+  }, [prendaEditando]);
+
+  useEffect(() => {
+    const dialogo = modalApartadoRef.current;
+    if (!seleccionada || !dialogo) return;
+    dialogo.showModal();
+    return () => {
+      if (dialogo.open) dialogo.close();
+    };
+  }, [seleccionada]);
+
   const prendasFiltradas = useMemo(() => {
     const texto = normalizarTexto(busqueda);
-    if (!texto) return prendas;
-    return prendas.filter(
-      (prenda) =>
-        normalizarTexto(prenda.codigo).includes(texto) ||
-        normalizarTexto(prenda.nombre).includes(texto)
+    const ordenEstado: Record<string, number> = {
+      disponible: 0,
+      apartada: 1,
+      vendida: 2,
+    };
+    return prendas
+      .filter((prenda) => {
+        const coincideEstado =
+          filtroEstadoPrenda === "todos" ||
+          prenda.estado === filtroEstadoPrenda;
+        const coincideTexto =
+          !texto ||
+          normalizarTexto(prenda.codigo).includes(texto) ||
+          normalizarTexto(prenda.nombre).includes(texto);
+        return coincideEstado && coincideTexto;
+      })
+      .sort(
+        (a, b) =>
+          (ordenEstado[a.estado] ?? 3) - (ordenEstado[b.estado] ?? 3) ||
+          a.codigo.localeCompare(b.codigo, "es")
+      );
+  }, [prendas, busqueda, filtroEstadoPrenda]);
+
+  const apartadosFiltrados = useMemo(() => {
+    const texto = normalizarTexto(busquedaApartado);
+    if (!texto) return apartados;
+    return apartados.filter(
+      (apartado) =>
+        normalizarTexto(apartado.nombre_cliente).includes(texto) ||
+        normalizarTexto(apartado.telefono).includes(texto) ||
+        normalizarTexto(apartado.prenda_codigo).includes(texto) ||
+        normalizarTexto(apartado.prenda_nombre).includes(texto)
     );
-  }, [prendas, busqueda]);
+  }, [apartados, busquedaApartado]);
 
   function abrirFormulario(prenda: PrendaAdmin) {
     setSeleccionada(prenda);
     setFormulario(FORMULARIO_INICIAL);
+    setErrorApartado("");
     setError("");
     setMensaje("");
   }
@@ -162,6 +298,65 @@ export function AdminPanelPage() {
   function cancelarFormulario() {
     setSeleccionada(null);
     setFormulario(FORMULARIO_INICIAL);
+    setErrorApartado("");
+    setSugerenciasClientes([]);
+    setClienteSeleccionadoId(null);
+  }
+
+  function prendaGuardada(prenda: PrendaAdmin) {
+    setMostrarFormularioPrenda(false);
+    setPrendaEditando(null);
+    setMensaje(`Prenda ${prenda.codigo} guardada en el catálogo.`);
+    void cargarDatos();
+  }
+
+  async function guardarCategoria(evento: FormEvent) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError("");
+    setMensaje("");
+    try {
+      const nueva = await crearCategoria(nombreCategoria.trim());
+      setCategorias((actuales) =>
+        [...actuales, nueva.nombre].sort((a, b) => a.localeCompare(b, "es"))
+      );
+      setNombreCategoria("");
+      setMensaje(`Categoría ${nueva.nombre} creada.`);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function borrarCategoria(nombre: string) {
+    if (!window.confirm(`¿Eliminar la categoría ${nombre}?`)) return;
+    setGuardando(true);
+    setError("");
+    setMensaje("");
+    try {
+      await eliminarCategoria(nombre);
+      setCategorias((actuales) => actuales.filter((item) => item !== nombre));
+      setMensaje(`Categoría ${nombre} eliminada.`);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  function borrarPrenda(prenda: PrendaAdmin) {
+    if (
+      !window.confirm(
+        `¿Eliminar ${prenda.codigo}? Solo se puede eliminar si no tiene ventas ni apartados.`
+      )
+    ) {
+      return;
+    }
+    void ejecutarAccion(
+      () => eliminarPrenda(prenda.id),
+      `Prenda ${prenda.codigo} eliminada.`
+    );
   }
 
   async function crear(evento: FormEvent) {
@@ -170,6 +365,7 @@ export function AdminPanelPage() {
 
     setGuardando(true);
     setError("");
+    setErrorApartado("");
     setMensaje("");
     try {
       const creado = await crearApartado({
@@ -188,7 +384,7 @@ export function AdminPanelPage() {
       setVista("apartados");
       await cargarDatos();
     } catch (fallo) {
-      setError(mensajeDeError(fallo));
+      setErrorApartado(mensajeDeError(fallo));
     } finally {
       setGuardando(false);
     }
@@ -210,13 +406,6 @@ export function AdminPanelPage() {
     } finally {
       setGuardando(false);
     }
-  }
-
-  function extender(apartado: ApartadoAdmin) {
-    void ejecutarAccion(
-      () => extenderApartado(apartado.id),
-      `Plazo extendido para ${apartado.prenda_codigo}.`
-    );
   }
 
   function anticipo(apartado: ApartadoAdmin) {
@@ -282,13 +471,12 @@ export function AdminPanelPage() {
     );
   }
 
-  async function consultarCliente(evento: FormEvent) {
-    evento.preventDefault();
+  async function consultarCliente(telefono: string) {
     setClienteError("");
     setHistorial(null);
     setGuardando(true);
     try {
-      const datos = await buscarCliente(telefonoCliente);
+      const datos = await buscarCliente(telefono);
       setHistorial(datos);
       setNotas(datos.notas ?? "");
       setRequiereAnticipo(datos.requiere_anticipo);
@@ -300,6 +488,44 @@ export function AdminPanelPage() {
       } else {
         setClienteError(mensajeDeError(fallo));
       }
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function buscarClientesEnLista(evento: FormEvent) {
+    evento.preventDefault();
+    setGuardando(true);
+    setClienteError("");
+    try {
+      setClientes(await listarClientes(busquedaCliente));
+    } catch (fallo) {
+      setClienteError(mensajeDeError(fallo));
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  async function guardarCliente(evento: FormEvent) {
+    evento.preventDefault();
+    setGuardando(true);
+    setError("");
+    setMensaje("");
+    try {
+      const creado = await crearCliente({
+        nombre: formularioCliente.nombre.trim(),
+        telefono: formularioCliente.telefono,
+      });
+      setClientes((actuales) =>
+        [...actuales.filter((cliente) => cliente.id !== creado.id), creado].sort(
+          (a, b) => a.nombre_ultimo.localeCompare(b.nombre_ultimo, "es")
+        )
+      );
+      setFormularioCliente(CLIENTE_INICIAL);
+      setMostrarFormularioCliente(false);
+      setMensaje(`Cliente ${creado.nombre_ultimo} registrado.`);
+    } catch (fallo) {
+      setError(mensajeDeError(fallo));
     } finally {
       setGuardando(false);
     }
@@ -387,6 +613,11 @@ export function AdminPanelPage() {
       </header>
 
       <nav className={estilos.navegacion} aria-label="Secciones del panel">
+        <img
+          className={estilos.logoPanel}
+          src="/logo.png"
+          alt="Cyber Villa Holanda"
+        />
         {SECCIONES.map((seccion) => {
           const activa = vista === seccion.id;
           return (
@@ -407,9 +638,7 @@ export function AdminPanelPage() {
 
       <main className={estilos.contenido}>
         {mensaje && (
-          <p className={estilos.mensaje} role="status">
-            {mensaje}
-          </p>
+          <MensajeTemporal mensaje={mensaje} alCerrar={() => setMensaje("")} />
         )}
         {error && (
           <p className={estilos.error} role="alert">
@@ -426,110 +655,94 @@ export function AdminPanelPage() {
               <p className={estilos.contador}>
                 {prendasFiltradas.length} de {prendas.length}
               </p>
+              <button
+                type="button"
+                className={estilos.boton}
+                onClick={() => setMostrarFormularioPrenda((mostrar) => !mostrar)}
+              >
+                {mostrarFormularioPrenda ? "Cerrar" : "Agregar prenda"}
+              </button>
             </div>
 
-            <label className={estilos.campo}>
-              <span>Buscar por código o nombre</span>
-              <input
-                type="search"
-                value={busqueda}
-                onChange={(evento) => setBusqueda(evento.target.value)}
-                placeholder="CVH-0123 o camisa"
+            {mostrarFormularioPrenda && (
+              <PrendaNuevaForm
+                alCrear={prendaGuardada}
+                alCancelar={() => setMostrarFormularioPrenda(false)}
+                categorias={categorias}
               />
-            </label>
-
-            {seleccionada && (
-              <form className={estilos.formulario} onSubmit={crear}>
-                <h3 className={estilos.formularioTitulo}>
-                  Nuevo apartado para {seleccionada.codigo}
-                </h3>
-                <div className={estilos.formularioGrid}>
-                  <label className={estilos.campo}>
-                    <span>Nombre del cliente</span>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={formulario.nombre}
-                      onChange={(evento) =>
-                        setFormulario((actual) => ({
-                          ...actual,
-                          nombre: evento.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-
-                  <label className={estilos.campo}>
-                    <span>Teléfono (8 dígitos)</span>
-                    <input
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      required
-                      pattern="[0-9+() -]{8,20}"
-                      placeholder="8635 2230"
-                      value={formulario.telefono}
-                      onChange={(evento) =>
-                        setFormulario((actual) => ({
-                          ...actual,
-                          telefono: evento.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-
-                  <label className={estilos.campo}>
-                    <span>Origen</span>
-                    <select
-                      value={formulario.origen}
-                      onChange={(evento) =>
-                        setFormulario((actual) => ({
-                          ...actual,
-                          origen: evento.target.value as OrigenApartado,
-                        }))
-                      }
-                    >
-                      <option value="wa">WhatsApp</option>
-                      <option value="qr">QR</option>
-                      <option value="directo">Directo</option>
-                      <option value="desconocido">Desconocido</option>
-                    </select>
-                  </label>
-
-                  <label className={estilos.checkbox}>
-                    <input
-                      type="checkbox"
-                      checked={formulario.anticipo_recibido}
-                      onChange={(evento) =>
-                        setFormulario((actual) => ({
-                          ...actual,
-                          anticipo_recibido: evento.target.checked,
-                        }))
-                      }
-                    />
-                    Anticipo recibido
-                  </label>
-                </div>
-
-                <div className={estilos.accionesForm}>
-                  <button
-                    type="submit"
-                    className={estilos.boton}
-                    disabled={guardando}
-                  >
-                    {guardando ? "Guardando…" : "Crear apartado"}
-                  </button>
-                  <button
-                    type="button"
-                    className={estilos.botonSecundario}
-                    onClick={cancelarFormulario}
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              </form>
             )}
+
+            <details className={estilos.bloque}>
+              <summary className={estilos.formularioTitulo}>
+                Gestionar categorías
+              </summary>
+              <form
+                className={estilos.formularioBuscador}
+                onSubmit={guardarCategoria}
+              >
+                <label className={estilos.campo}>
+                  <span>Agregar categoría</span>
+                  <input
+                    value={nombreCategoria}
+                    maxLength={40}
+                    required
+                    onChange={(evento) =>
+                      setNombreCategoria(evento.target.value)
+                    }
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className={estilos.boton}
+                  disabled={guardando}
+                >
+                  Agregar
+                </button>
+              </form>
+              <ul className={estilos.listaSimple}>
+                {categorias.map((categoria) => (
+                  <li key={categoria} className={estilos.filaLista}>
+                    <span>{etiquetaCategoria(categoria)}</span>
+                    <button
+                      type="button"
+                      className={estilos.botonPeligro}
+                      disabled={guardando}
+                      onClick={() => void borrarCategoria(categoria)}
+                    >
+                      Eliminar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+
+            <div className={estilos.formularioBuscador}>
+              <label className={estilos.campo}>
+                <span>Buscar por código o nombre</span>
+                <input
+                  type="search"
+                  value={busqueda}
+                  onChange={(evento) => setBusqueda(evento.target.value)}
+                  placeholder="CVH-0123 o camisa"
+                />
+              </label>
+              <label className={estilos.campo}>
+                <span>Filtrar por estado</span>
+                <select
+                  value={filtroEstadoPrenda}
+                  onChange={(evento) =>
+                    setFiltroEstadoPrenda(
+                      evento.target.value as FiltroEstadoPrenda
+                    )
+                  }
+                >
+                  <option value="todos">Todos los estados</option>
+                  <option value="disponible">Disponible</option>
+                  <option value="apartada">Apartada</option>
+                  <option value="vendida">Vendida</option>
+                </select>
+              </label>
+            </div>
 
             {cargando && <p className={estilos.vacio}>Cargando prendas…</p>}
 
@@ -542,6 +755,14 @@ export function AdminPanelPage() {
             <ul className={estilos.listaTarjetas}>
               {prendasFiltradas.map((prenda) => (
                 <li key={prenda.id} className={estilos.tarjeta}>
+                  {prenda.foto_url && (
+                    <img
+                      className={estilos.fotoPrendaAdmin}
+                      src={prenda.foto_url}
+                      alt={`Foto de ${prenda.nombre}`}
+                      loading="lazy"
+                    />
+                  )}
                   <div className={estilos.tarjetaCabecera}>
                     <div>
                       <p className={estilos.codigo}>{prenda.codigo}</p>
@@ -587,6 +808,27 @@ export function AdminPanelPage() {
                   )}
 
                   <div className={estilos.acciones}>
+                    <button
+                      type="button"
+                      className={estilos.botonSecundario}
+                      disabled={prenda.estado === "vendida"}
+                      title={
+                        prenda.estado === "vendida"
+                          ? "No se puede editar una prenda vendida."
+                          : undefined
+                      }
+                      onClick={() => setPrendaEditando(prenda)}
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className={estilos.botonPeligro}
+                      disabled={guardando}
+                      onClick={() => borrarPrenda(prenda)}
+                    >
+                      Eliminar
+                    </button>
                     {prenda.estado === "disponible" && (
                       <>
                         <button
@@ -641,8 +883,22 @@ export function AdminPanelPage() {
               <h2 id="apartados-titulo" className={estilos.seccionTitulo}>
                 Apartados activos
               </h2>
-              <p className={estilos.contador}>{apartados.length}</p>
+              <p className={estilos.contador}>
+                {busquedaApartado.trim()
+                  ? `${apartadosFiltrados.length} de ${apartados.length}`
+                  : apartados.length}
+              </p>
             </div>
+
+            <label className={estilos.campo}>
+              <span>Buscar por cliente, teléfono o prenda</span>
+              <input
+                type="search"
+                value={busquedaApartado}
+                onChange={(evento) => setBusquedaApartado(evento.target.value)}
+                placeholder="Nombre, teléfono o código"
+              />
+            </label>
 
             {cargando && <p className={estilos.vacio}>Cargando apartados…</p>}
 
@@ -650,8 +906,16 @@ export function AdminPanelPage() {
               <p className={estilos.vacio}>No hay apartados activos.</p>
             )}
 
+            {!cargando &&
+              apartados.length > 0 &&
+              apartadosFiltrados.length === 0 && (
+                <p className={estilos.vacio}>
+                  No encontramos apartados para esa búsqueda.
+                </p>
+              )}
+
             <ul className={estilos.listaTarjetas}>
-              {apartados.map((apartado) => (
+              {apartadosFiltrados.map((apartado) => (
                 <li key={apartado.id} className={estilos.tarjeta}>
                   <div className={estilos.tarjetaCabecera}>
                     <div>
@@ -705,14 +969,6 @@ export function AdminPanelPage() {
                     >
                       Registrar venta
                     </button>
-                    <button
-                      type="button"
-                      className={estilos.botonSecundario}
-                      disabled={guardando}
-                      onClick={() => extender(apartado)}
-                    >
-                      Extender plazo
-                    </button>
                     {!apartado.anticipo_recibido && (
                       <button
                         type="button"
@@ -752,23 +1008,78 @@ export function AdminPanelPage() {
               <h2 id="clientes-titulo" className={estilos.seccionTitulo}>
                 Clientes
               </h2>
+              <button
+                type="button"
+                className={estilos.boton}
+                onClick={() =>
+                  setMostrarFormularioCliente((mostrar) => !mostrar)
+                }
+              >
+                {mostrarFormularioCliente ? "Cancelar" : "Agregar cliente"}
+              </button>
             </div>
+
+            {mostrarFormularioCliente && (
+              <form className={estilos.formulario} onSubmit={guardarCliente}>
+                <h3 className={estilos.formularioTitulo}>Nuevo cliente</h3>
+                <div className={estilos.formularioGrid}>
+                  <label className={estilos.campo}>
+                    <span>Nombre</span>
+                    <input
+                      required
+                      maxLength={120}
+                      pattern="[^0-9]*"
+                      value={formularioCliente.nombre}
+                      onChange={(evento) =>
+                        setFormularioCliente((actual) => ({
+                          ...actual,
+                          nombre: evento.target.value.replace(/[0-9]/g, ""),
+                        }))
+                      }
+                    />
+                  </label>
+                  <label className={estilos.campo}>
+                    <span>Teléfono (8 dígitos)</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      required
+                      pattern="[0-9]{8}"
+                      maxLength={8}
+                      value={formularioCliente.telefono}
+                      onChange={(evento) =>
+                        setFormularioCliente((actual) => ({
+                          ...actual,
+                          telefono: evento.target.value
+                            .replace(/[^0-9]/g, "")
+                            .slice(0, 8),
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+                <div className={estilos.accionesForm}>
+                  <button
+                    type="submit"
+                    className={estilos.boton}
+                    disabled={guardando}
+                  >
+                    {guardando ? "Guardando…" : "Guardar cliente"}
+                  </button>
+                </div>
+              </form>
+            )}
 
             <form
               className={estilos.formularioBuscador}
-              onSubmit={consultarCliente}
+              onSubmit={buscarClientesEnLista}
             >
               <label className={estilos.campo}>
-                <span>Teléfono del cliente</span>
+                <span>Buscar por nombre o teléfono</span>
                 <input
-                  type="tel"
-                  inputMode="tel"
-                  autoComplete="tel"
-                  placeholder="8635 2230"
-                  value={telefonoCliente}
-                  onChange={(evento) =>
-                    setTelefonoCliente(evento.target.value)
-                  }
+                  type="search"
+                  value={busquedaCliente}
+                  onChange={(evento) => setBusquedaCliente(evento.target.value)}
                 />
               </label>
               <button
@@ -779,6 +1090,29 @@ export function AdminPanelPage() {
                 Buscar
               </button>
             </form>
+
+            {clientes.length === 0 ? (
+              <p className={estilos.vacio}>No hay clientes registrados.</p>
+            ) : (
+              <ul className={estilos.listaSimple}>
+                {clientes.map((cliente) => (
+                  <li key={cliente.id} className={estilos.filaLista}>
+                    <div>
+                      <strong>{cliente.nombre_ultimo}</strong>
+                      <p>{cliente.telefono}</p>
+                    </div>
+                    <button
+                      type="button"
+                      className={estilos.botonSecundario}
+                      disabled={guardando}
+                      onClick={() => void consultarCliente(cliente.telefono)}
+                    >
+                      Ver ficha
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
 
             {clienteError && (
               <p className={estilos.error} role="alert">
@@ -797,17 +1131,30 @@ export function AdminPanelPage() {
                       {historial.telefono}
                     </p>
                   </div>
-                  <span
-                    className={`${estilos.badge} ${
-                      historial.requiere_anticipo
-                        ? estilos.badgeApartada
-                        : estilos.badgeDisponible
-                    }`}
-                  >
-                    {historial.requiere_anticipo
-                      ? "Requiere anticipo"
-                      : "Sin anticipo"}
-                  </span>
+                  <div className={estilos.clienteCabeceraAcciones}>
+                    <span
+                      className={`${estilos.badge} ${
+                        historial.requiere_anticipo
+                          ? estilos.badgeApartada
+                          : estilos.badgeDisponible
+                      }`}
+                    >
+                      {historial.requiere_anticipo
+                        ? "Requiere anticipo"
+                        : "Sin anticipo"}
+                    </span>
+                    <button
+                      type="button"
+                      className={estilos.botonCerrarFicha}
+                      aria-label="Cerrar ficha del cliente"
+                      onClick={() => {
+                        setHistorial(null);
+                        setClienteError("");
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
 
                 {historial.alerta && (
@@ -907,6 +1254,201 @@ export function AdminPanelPage() {
         {vista === "dashboard" && <DashboardPanel />}
         {vista === "calendario" && <CalendarioPanel />}
         {vista === "configuracion" && <ConfiguracionPanel />}
+
+        {seleccionada && (
+          <dialog
+            ref={modalApartadoRef}
+            className={estilos.modalOverlay}
+            aria-labelledby="nuevo-apartado-titulo"
+            onCancel={(evento) => {
+              evento.preventDefault();
+              cancelarFormulario();
+            }}
+            onClick={(evento) => {
+              if (evento.target === evento.currentTarget) {
+                cancelarFormulario();
+              }
+            }}
+          >
+            <div className={estilos.modalContenido}>
+              <button
+                type="button"
+                className={estilos.botonCerrarModal}
+                aria-label="Cerrar formulario de apartado"
+                onClick={cancelarFormulario}
+              >
+                ×
+              </button>
+              <form className={estilos.formulario} onSubmit={crear}>
+                <h3
+                  id="nuevo-apartado-titulo"
+                  className={estilos.formularioTitulo}
+                >
+                  Nuevo apartado para {seleccionada.codigo}
+                </h3>
+                <div className={estilos.formularioGrid}>
+                  <label className={estilos.campo}>
+                    <span>Nombre del cliente</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={120}
+                      pattern="[^0-9]*"
+                      value={formulario.nombre}
+                      onChange={(evento) => {
+                        setClienteSeleccionadoId(null);
+                        setFormulario((actual) => ({
+                          ...actual,
+                          nombre: evento.target.value.replace(/[0-9]/g, ""),
+                        }));
+                      }}
+                    />
+                  </label>
+
+                  <label className={estilos.campo}>
+                    <span>Teléfono (8 dígitos)</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                      required
+                      pattern="[0-9]{8}"
+                      maxLength={8}
+                      placeholder="86352230"
+                      value={formulario.telefono}
+                      onChange={(evento) => {
+                        setClienteSeleccionadoId(null);
+                        setFormulario((actual) => ({
+                          ...actual,
+                          telefono: evento.target.value
+                            .replace(/[^0-9]/g, "")
+                            .slice(0, 8),
+                        }));
+                      }}
+                    />
+                  </label>
+
+                  <label className={estilos.campo}>
+                    <span>Origen</span>
+                    <select
+                      value={formulario.origen}
+                      onChange={(evento) =>
+                        setFormulario((actual) => ({
+                          ...actual,
+                          origen: evento.target.value as OrigenApartado,
+                        }))
+                      }
+                    >
+                      <option value="wa">WhatsApp</option>
+                      <option value="qr">QR</option>
+                      <option value="directo">Directo</option>
+                      <option value="desconocido">Desconocido</option>
+                    </select>
+                  </label>
+
+                  <label className={estilos.checkbox}>
+                    <input
+                      type="checkbox"
+                      checked={formulario.anticipo_recibido}
+                      onChange={(evento) =>
+                        setFormulario((actual) => ({
+                          ...actual,
+                          anticipo_recibido: evento.target.checked,
+                        }))
+                      }
+                    />
+                    Anticipo recibido
+                  </label>
+                </div>
+
+                {sugerenciasClientes.length > 0 && (
+                  <ul
+                    className={estilos.sugerenciasClientes}
+                    aria-label="Clientes encontrados"
+                  >
+                    {sugerenciasClientes.map((cliente) => (
+                      <li key={cliente.id}>
+                        <button
+                          type="button"
+                          className={estilos.botonSugerencia}
+                          onClick={() => {
+                            setFormulario((actual) => ({
+                              ...actual,
+                              nombre: cliente.nombre_ultimo,
+                              telefono: cliente.telefono,
+                            }));
+                            setClienteSeleccionadoId(cliente.id);
+                            setSugerenciasClientes([]);
+                          }}
+                        >
+                          <strong>{cliente.nombre_ultimo}</strong>
+                          <span>{cliente.telefono}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {errorApartado && (
+                  <p className={estilos.error} role="alert">
+                    {errorApartado}
+                  </p>
+                )}
+
+                <div className={estilos.accionesForm}>
+                  <button
+                    type="submit"
+                    className={estilos.boton}
+                    disabled={guardando}
+                  >
+                    {guardando ? "Guardando…" : "Crear apartado"}
+                  </button>
+                  <button
+                    type="button"
+                    className={estilos.botonSecundario}
+                    onClick={cancelarFormulario}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              </form>
+            </div>
+          </dialog>
+        )}
+
+        {prendaEditando && (
+          <dialog
+            ref={modalEdicionRef}
+            className={estilos.modalOverlay}
+            aria-labelledby="editar-prenda-titulo"
+            onCancel={(evento) => {
+              evento.preventDefault();
+              setPrendaEditando(null);
+            }}
+            onClick={(evento) => {
+              if (evento.target === evento.currentTarget) {
+                setPrendaEditando(null);
+              }
+            }}
+          >
+            <div className={estilos.modalContenido}>
+              <button
+                type="button"
+                className={estilos.botonCerrarModal}
+                aria-label="Cerrar edición"
+                onClick={() => setPrendaEditando(null)}
+              >
+                ×
+              </button>
+              <PrendaNuevaForm
+                prenda={prendaEditando}
+                alCrear={prendaGuardada}
+                alCancelar={() => setPrendaEditando(null)}
+                categorias={categorias}
+              />
+            </div>
+          </dialog>
+        )}
       </main>
     </div>
   );
