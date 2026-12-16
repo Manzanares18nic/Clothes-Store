@@ -1,0 +1,37 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Configuración del backend cargada desde variables de entorno."""
+
+    model_config = SettingsConfigDict(
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    database_url: str = (
+        "postgresql+psycopg://postgres:postgres@localhost:5432/ciber_villa_holanda"
+    )
+    secret_key: str = "dev-secret-key-no-usar-en-produccion"
+    session_cookie_secure: bool = False
+    cors_origins: str = "http://localhost:5173"
+    timezone: str = "America/Managua"
+
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    app_base_url: str = "http://localhost:5173"
+
+    @property
+    def cors_origins_list(self) -> list[str]:
+        """Devuelve la lista limpia de orígenes CORS permitidos."""
+        return [
+            origin.strip()
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
+
+
+settings = Settings()
