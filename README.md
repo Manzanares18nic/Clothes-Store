@@ -25,7 +25,7 @@ Sitio público y panel administrativo para el catálogo de ropa de Ciber Villa H
 | Parte | Servicio/Tecnología | Plan |
 |---|---|---|
 | Frontend | React 18, TypeScript y Vite; Render Static Site | Gratuito |
-| Backend | Python 3.12 y FastAPI; Render Web Service | Gratuito |
+| Backend | Python 3.12 y FastAPI; Render Web Service | Gratuito, con suspensión por inactividad |
 | Base de datos | PostgreSQL 16 en Neon o Postgres Docker | Gratuito/Local |
 | Fotos | `bytea` en PostgreSQL, sin almacenamiento externo | Incluido |
 | Recuperación | Gmail SMTP con contraseña de aplicación | Gratuito |
@@ -100,12 +100,25 @@ Gmail requiere verificación en dos pasos y una contraseña de aplicación propi
 
 ## Desplegar
 
-1. Crear la base en Neon y guardar el máximo de datos permitido por el plan gratuito.
-2. Crear el **Render Web Service** con `backend/Dockerfile`, apuntar `DATABASE_URL` al Neon y definir las variables secretas.
-3. Ejecutar las migraciones Alembic antes o durante el despliegue.
-4. Crear el **Render Static Site** desde `frontend/`, con `npm install && npm run build` y directorio publicado `dist`.
-5. Configurar en Render Static Site un rewrite `/api/*` hacia la URL del Web Service.
-6. Configurar la cuenta administradora sin usar ejemplos ni valores reales en Git.
+1. Crear un proyecto en Neon y copiar su cadena de conexión. El plan Free es permanente y no requiere tarjeta según la información actual de Neon; respetar sus límites de almacenamiento y uso.
+2. En Render, crear un **Web Service** desde la rama `main`, con directorio raíz `backend` y Dockerfile `./Dockerfile`. Elegir el plan **Free**. Si Render solicita una tarjeta o muestra un costo, detenerse antes de confirmar.
+3. En las variables del Web Service, configurar `DATABASE_URL` con la URL de Neon y el driver `postgresql+psycopg://`; generar `SECRET_KEY` localmente con `python -c "import secrets; print(secrets.token_urlsafe(48))"` y guardarla como secreto. También definir `SESSION_COOKIE_SECURE=true` y `TIMEZONE=America/Managua`.
+4. En **Start Command**, usar `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}`. Así se aplican las migraciones antes de iniciar la API en cada despliegue. Esperar a que el servicio quede disponible y copiar su URL `https://<servicio>.onrender.com`.
+5. Crear un **Static Site** desde la misma rama `main`, con directorio raíz `frontend`, comando de compilación `npm ci && npm run build` y directorio publicado `dist`. `VITE_API_BASE_URL` puede quedar como `/api`.
+6. En las reglas de **Redirects/Rewrites** del Static Site, agregar primero `/api/*` → `https://<servicio>.onrender.com/api/*` como **Rewrite**. Agregar después `/*` → `/index.html` como **Rewrite** para que las rutas del panel funcionen al recargar. El proxy `/api` mantiene las solicitudes en el mismo origen.
+7. Una vez que el Static Site esté desplegado, crear la cuenta administradora contra la base Neon. Desde `backend`, leer la cadena de conexión sin mostrarla ni guardarla en el historial:
+
+   ```bash
+   read -r -s -p "URL de Neon (postgresql+psycopg://...): " DATABASE_URL; echo
+   export DATABASE_URL
+   .venv/bin/python -m app.cli crear-admin --correo correo-de-la-administradora
+   unset DATABASE_URL
+   ```
+
+   El comando pide la contraseña dos veces y almacena solo su hash. Iniciar sesión en `https://<sitio>.onrender.com/admin/login`.
+8. La recuperación de contraseña por correo requiere configurar `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` y `APP_BASE_URL` en el Web Service. Hasta entonces, cambiar la contraseña con `python -m app.cli cambiar-password --correo correo-de-la-administradora` conectado a Neon.
+
+Los servicios Free de Render se suspenden tras inactividad y pueden tardar alrededor de un minuto en despertar; Render los considera adecuados para pruebas y proyectos personales, no ofrece disponibilidad garantizada para producción. Mantener las fotos y demás datos en Neon, nunca en el disco efímero del servicio.
 
 ## Limitaciones del plan gratuito
 
