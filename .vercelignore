@@ -1,0 +1,9 @@
+backend/.venv/
+backend/tests/
+backend/.pytest_cache/
+backend/migrations/
+backend/*.egg-info/
+frontend/node_modules/
+screenshots/
+.pytest_cache/
+PROMPT_PULPERIA_CIBER_VILLA_HOLANDA.md

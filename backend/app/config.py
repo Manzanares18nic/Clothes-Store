@@ -1,4 +1,17 @@
+import os
+
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def normalizar_database_url(url: str) -> str:
+    """Convierte URLs postgres:// o postgresql:// de Neon al driver psycopg3."""
+    limpia = url.strip()
+    if limpia.startswith("postgres://"):
+        return "postgresql+psycopg://" + limpia.removeprefix("postgres://")
+    if limpia.startswith("postgresql://"):
+        return "postgresql+psycopg://" + limpia.removeprefix("postgresql://")
+    return limpia
 
 
 class Settings(BaseSettings):
@@ -15,7 +28,9 @@ class Settings(BaseSettings):
     )
     secret_key: str = "dev-secret-key-no-usar-en-produccion"
     session_cookie_name: str = "cvh_session"
-    session_cookie_secure: bool = False
+    session_cookie_secure: bool = Field(
+        default_factory=lambda: bool(os.getenv("VERCEL"))
+    )
     session_days: int = 30
     recovery_token_minutes: int = 30
     cors_origins: str = "http://localhost:5173"
@@ -27,6 +42,13 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     app_base_url: str = "http://localhost:5173"
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalizar_url(cls, valor: str) -> str:
+        if isinstance(valor, str):
+            return normalizar_database_url(valor)
+        return valor
 
     @property
     def cors_origins_list(self) -> list[str]:

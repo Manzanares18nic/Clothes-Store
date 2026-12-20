@@ -78,7 +78,7 @@ router = APIRouter(
     dependencies=[Depends(requiere_admin), Depends(ejecutar_mantenimiento)],
 )
 
-MAX_FOTO_BYTES = 5 * 1024 * 1024
+MAX_FOTO_BYTES = 4 * 1024 * 1024
 FIRMAS_FOTO = {
     "image/jpeg": lambda contenido: contenido.startswith(b"\xff\xd8\xff"),
     "image/png": lambda contenido: contenido.startswith(b"\x89PNG\r\n\x1a\n"),
@@ -138,7 +138,7 @@ async def _validar_foto(foto: UploadFile | None) -> tuple[bytes, str] | None:
     if len(contenido) > MAX_FOTO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="La foto supera el límite de 5 MB.",
+            detail="La foto supera el límite de 4 MB.",
         )
     if not validar_firma(contenido):
         raise HTTPException(

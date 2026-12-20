@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 from fastapi import (
     APIRouter,
     BackgroundTasks,
@@ -128,7 +130,11 @@ def recuperar(
 
     if administradora is not None:
         token = seguridad.crear_token_recuperacion(db, administradora)
-        tareas.add_task(enviar_correo_recuperacion, administradora.correo, token)
+        if os.getenv("VERCEL"):
+            # En serverless el proceso puede congelarse tras enviar la respuesta.
+            enviar_correo_recuperacion(administradora.correo, token)
+        else:
+            tareas.add_task(enviar_correo_recuperacion, administradora.correo, token)
 
     return MensajeResponse(mensaje=_MENSAJE_RECUPERACION)
 
